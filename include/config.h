@@ -234,6 +234,26 @@
 #undef CONFIG_BODY_DETECTION_ALWAYS_ENABLE_IN_S0
 
 /*
+ * Wake the AP from S3/S0ix when the base of an open laptop is moved after a
+ * period of stillness (see common/motion_wake.c). Needs the accelerometer
+ * CONFIG_MOTION_WAKE_SENSOR to be sampled in suspend, and the firmware to put
+ * EC_HOST_EVENT_BODY_DETECT_CHANGE in the AP's wake mask.
+ */
+#undef CONFIG_MOTION_WAKE
+#undef CONFIG_MOTION_WAKE_SENSOR
+
+/* A sample-to-sample change below this (mg, L1 over the axes) is quiet. */
+#undef CONFIG_MOTION_WAKE_QUIET_MG
+/* Uninterrupted quiet time before a movement may wake the AP. */
+#undef CONFIG_MOTION_WAKE_STILL_MS
+/* Over the last 8 changes: total (mg) and number of big ones (HITS >= HIT_MG). */
+#undef CONFIG_MOTION_WAKE_SUM_MG
+#undef CONFIG_MOTION_WAKE_HIT_MG
+#undef CONFIG_MOTION_WAKE_HITS
+/* Lid angle (deg) from which the laptop is flipped back (tent, tablet): never wake. */
+#undef CONFIG_MOTION_WAKE_MAX_ANGLE
+
+/*
  * Use the old standard reference frame for accelerometers. The old
  * reference frame is:
  * Z-axis: perpendicular to keyboard, pointing up, such that if the device
@@ -7366,6 +7386,30 @@
 
 /******************************************************************************/
 /* Check body detection setup */
+#ifdef CONFIG_MOTION_WAKE
+#ifndef CONFIG_MOTION_WAKE_SENSOR
+#error CONFIG_MOTION_WAKE_SENSOR must be defined to use motion wake
+#endif
+#ifndef CONFIG_MOTION_WAKE_QUIET_MG
+#define CONFIG_MOTION_WAKE_QUIET_MG 50
+#endif
+#ifndef CONFIG_MOTION_WAKE_STILL_MS
+#define CONFIG_MOTION_WAKE_STILL_MS 30000
+#endif
+#ifndef CONFIG_MOTION_WAKE_SUM_MG
+#define CONFIG_MOTION_WAKE_SUM_MG 600
+#endif
+#ifndef CONFIG_MOTION_WAKE_HIT_MG
+#define CONFIG_MOTION_WAKE_HIT_MG 80
+#endif
+#ifndef CONFIG_MOTION_WAKE_HITS
+#define CONFIG_MOTION_WAKE_HITS 4
+#endif
+#ifndef CONFIG_MOTION_WAKE_MAX_ANGLE
+#define CONFIG_MOTION_WAKE_MAX_ANGLE 180
+#endif
+#endif /* CONFIG_MOTION_WAKE */
+
 #if defined(CONFIG_BODY_DETECTION)
 #ifndef CONFIG_BODY_DETECTION_SENSOR
 #error CONFIG_BODY_DETECTION_SENSOR must be defined to use body detection

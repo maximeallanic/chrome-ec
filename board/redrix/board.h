@@ -66,6 +66,16 @@
 #define CONFIG_MKBP_EVENT_WAKEUP_MASK (BIT(EC_MKBP_EVENT_PCHG))
 #endif
 
+/*
+ * Wake S3 when the base of the open laptop is moved after 30 s of stillness
+ * (common/motion_wake.c). The LSM6DSM base accelerometer is already sampled in
+ * S3. Needs EC_HOST_EVENT_BODY_DETECT_CHANGE in the coreboot S3 wake mask.
+ */
+#ifdef SECTION_IS_RW
+#define CONFIG_MOTION_WAKE
+#define CONFIG_MOTION_WAKE_SENSOR BASE_ACCEL
+#endif
+
 /* USB Type A Features */
 #define USB_PORT_COUNT 1
 #define CONFIG_USB_PORT_POWER_DUMB

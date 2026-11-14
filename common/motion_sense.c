@@ -8,6 +8,7 @@
 #include "accelgyro.h"
 #include "atomic.h"
 #include "body_detection.h"
+#include "motion_wake.h"
 #include "builtin/assert.h"
 #include "chipset.h"
 #include "common.h"
@@ -799,6 +800,9 @@ static int motion_sense_process(struct motion_sensor_t *sensor, uint32_t *event,
 		if (IS_ENABLED(CONFIG_BODY_DETECTION) &&
 		    (sensor_num == CONFIG_BODY_DETECTION_SENSOR))
 			body_detect();
+		if (IS_ENABLED(CONFIG_MOTION_WAKE) &&
+		    (sensor_num == CONFIG_MOTION_WAKE_SENSOR))
+			motion_wake_sensor_data(sensor);
 	}
 	return ret;
 }
