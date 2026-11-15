@@ -106,6 +106,61 @@ __maybe_unused static bool prochot_is_gated_by_c10(int prochot_in)
 	return false;
 }
 
+/*
+ * Fans while PROCHOT is asserted by something other than the EC: full speed,
+ * at once by default, never with CONFIG_THROTTLE_AP_NO_FAN, or only once it has
+ * lasted CONFIG_THROTTLE_AP_FAN_DELAY_MS (a charger asserts it for a few
+ * hundred ms at every USB-PD voltage change, which is no thermal event).
+ */
+#if defined(CONFIG_FANS) && !defined(CONFIG_THROTTLE_AP_NO_FAN)
+#ifdef CONFIG_THROTTLE_AP_FAN_DELAY_MS
+static bool prochot_fan_boosted;
+
+static void prochot_fan_boost_deferred(void)
+{
+	prochot_fan_boosted = true;
+	dptf_set_fan_duty_target(100);
+}
+DECLARE_DEFERRED(prochot_fan_boost_deferred);
+
+static void prochot_fan_asserted(void)
+{
+	hook_call_deferred(&prochot_fan_boost_deferred_data,
+			   CONFIG_THROTTLE_AP_FAN_DELAY_MS * MSEC);
+}
+
+static void prochot_fan_cleared(void)
+{
+	/* Short enough: nothing to undo, and the timer must not fire later. */
+	hook_call_deferred(&prochot_fan_boost_deferred_data, -1);
+	if (!prochot_fan_boosted)
+		return;
+	prochot_fan_boosted = false;
+	/* Revert to automatic control of the fan */
+	dptf_set_fan_duty_target(-1);
+}
+#else
+static void prochot_fan_asserted(void)
+{
+	dptf_set_fan_duty_target(100);
+}
+
+static void prochot_fan_cleared(void)
+{
+	/* Revert to automatic control of the fan */
+	dptf_set_fan_duty_target(-1);
+}
+#endif
+#else
+static void prochot_fan_asserted(void)
+{
+}
+
+static void prochot_fan_cleared(void)
+{
+}
+#endif
+
 static void prochot_input_deferred(void)
 {
 	int prochot_in;
@@ -145,15 +200,10 @@ static void prochot_input_deferred(void)
 
 	if (debounced_prochot_in) {
 		CPRINTS("External PROCHOT assertion detected");
-#if defined(CONFIG_FANS) && !defined(CONFIG_THROTTLE_AP_NO_FAN)
-		dptf_set_fan_duty_target(100);
-#endif
+		prochot_fan_asserted();
 	} else {
 		CPRINTS("External PROCHOT condition cleared");
-#if defined(CONFIG_FANS) && !defined(CONFIG_THROTTLE_AP_NO_FAN)
-		/* Revert to automatic control of the fan */
-		dptf_set_fan_duty_target(-1);
-#endif
+		prochot_fan_cleared();
 	}
 
 	if (prochot_cfg->callback)

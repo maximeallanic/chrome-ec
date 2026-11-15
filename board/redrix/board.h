@@ -152,10 +152,11 @@
 /*
  * PROCHOT also comes from the charger: while a USB-PD contract switches to
  * 20 V the input current is held at 125 mA and the charger asserts PROCHOT
- * for ~200 ms. Spinning the fans to 100 % then helps nothing; they follow
- * the temperature sensors (thermal.c) whatever the cause of the heat.
+ * for ~200 ms. Spinning the fans to 100 % then helps nothing, but a PROCHOT
+ * that lasts (CPU or VR thermal limit) must still get them: boost after 500 ms
+ * of continuous assertion, more than twice the glitch.
  */
-#define CONFIG_THROTTLE_AP_NO_FAN
+#define CONFIG_THROTTLE_AP_FAN_DELAY_MS 500
 
 /* I2C Bus Configuration */
 

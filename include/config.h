@@ -4543,6 +4543,16 @@
 #undef CONFIG_THROTTLE_AP
 
 /*
+ * An external PROCHOT (not asserted by the EC) forces the fans to full duty.
+ * Define CONFIG_THROTTLE_AP_NO_FAN to never do it, or
+ * CONFIG_THROTTLE_AP_FAN_DELAY_MS to do it only once PROCHOT has been asserted
+ * continuously for that many milliseconds (shorter assertions, such as the one
+ * of a charger switching USB-PD voltage, leave the fans to the thermal table).
+ */
+#undef CONFIG_THROTTLE_AP_NO_FAN
+#undef CONFIG_THROTTLE_AP_FAN_DELAY_MS
+
+/*
  * Throttle the CPU when battery discharge current is too high. When
  * this feature is enabled, BAT_MAX_DISCHG_CURRENT must be defined in board.h.
  */

@@ -334,7 +334,7 @@ int board_discharge_on_ac(int enabled);
 #define CONFIG_I2C
 #define CONFIG_I2C_CONTROLLER
 #define CONFIG_TEMP_SENSOR
-#define CONFIG_THROTTLE_AP
+#define CONFIG_THROTTLE_AP_ON_BAT_VOLTAGE
 #define CONFIG_THERMISTOR
 #define CONFIG_THERMISTOR_NCP15WB
 #define I2C_PORT_THERMAL 0
