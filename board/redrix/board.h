@@ -180,6 +180,13 @@
 
 /* System has back-lit keyboard */
 #define CONFIG_PWM_KBLIGHT
+/*
+ * Register the keyboard backlight at EC init, not at chipset start-up: after
+ * an EC software sync the EC jumps to RW with the AP already in S0, the
+ * start-up hook never runs and the backlight would stay dark until the next
+ * cold boot.
+ */
+#define CONFIG_KBLIGHT_HOOK_INIT
 
 /*
  * PROCHOT also comes from the charger: while a USB-PD contract switches to
