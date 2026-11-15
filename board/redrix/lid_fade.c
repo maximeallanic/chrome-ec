@@ -109,7 +109,10 @@ void board_lid_fade_angle(int fade_angle)
 
 	kblight_fade_set_lid_factor(factor, fade);
 
-	want = lid_fade_fast(fast, fade_angle, lid_is_open(), window.open);
+	want = lid_fade_fast(
+		fast, fade_angle, lid_is_open(),
+		chipset_in_or_transitioning_to_state(CHIPSET_STATE_ON),
+		window.open);
 	if (want != fast) {
 		fast = want;
 		apply_rates(fast);

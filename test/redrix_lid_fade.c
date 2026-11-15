@@ -80,17 +80,20 @@ static int test_window(void)
 
 static int test_rate_hysteresis(void)
 {
-	TEST_ASSERT(lid_fade_fast(false, 59, true, false));
-	TEST_ASSERT(lid_fade_fast(true, 62, true, false));
-	TEST_ASSERT(!lid_fade_fast(true, 66, true, false));
-	TEST_ASSERT(!lid_fade_fast(false, 62, true, false));
-	TEST_ASSERT(lid_fade_fast(true, LID_ANGLE_UNRELIABLE, true, false));
-	TEST_ASSERT(!lid_fade_fast(false, LID_ANGLE_UNRELIABLE, true, false));
-	TEST_ASSERT(!lid_fade_fast(false, 200, true, false));
-	TEST_ASSERT(lid_fade_fast(false, 120, true, true));
+	TEST_ASSERT(lid_fade_fast(false, 59, true, true, false));
+	TEST_ASSERT(lid_fade_fast(true, 62, true, true, false));
+	TEST_ASSERT(!lid_fade_fast(true, 66, true, true, false));
+	TEST_ASSERT(!lid_fade_fast(false, 62, true, true, false));
+	TEST_ASSERT(lid_fade_fast(true, LID_ANGLE_UNRELIABLE, true, true, false));
+	TEST_ASSERT(!lid_fade_fast(false, LID_ANGLE_UNRELIABLE, true, true, false));
+	TEST_ASSERT(!lid_fade_fast(false, 200, true, true, false));
+	TEST_ASSERT(lid_fade_fast(false, 120, true, true, true));
 	/* Lid closed: the angle is small but nothing is lit. */
-	TEST_ASSERT(!lid_fade_fast(true, 0, false, false));
-	TEST_ASSERT(!lid_fade_fast(false, 10, false, false));
+	TEST_ASSERT(!lid_fade_fast(true, 0, false, true, false));
+	TEST_ASSERT(!lid_fade_fast(false, 10, false, true, false));
+	/* AP asleep with the lid open below 60: slow, unless in the window. */
+	TEST_ASSERT(!lid_fade_fast(true, 30, true, false, false));
+	TEST_ASSERT(lid_fade_fast(false, 30, true, false, true));
 	return EC_SUCCESS;
 }
 

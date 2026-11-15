@@ -93,17 +93,19 @@ static inline bool lid_fade_window_step(struct lid_fade_window *w,
 }
 
 /*
- * Whether the motion sensors run fast: lid open, below
- * LID_FADE_FAST_BELOW_DEG with a hysteresis, or while the S3 window is open.
- * An unreliable angle keeps the current rate.
+ * Whether the motion sensors run fast: lid open and either the S3 window
+ * open, or the AP on and the lid below LID_FADE_FAST_BELOW_DEG (with a
+ * hysteresis). An unreliable angle keeps the current rate.
  */
 static inline bool lid_fade_fast(bool was_fast, int angle_deg, bool lid_open,
-				 bool window)
+				 bool ap_on, bool window)
 {
 	if (!lid_open)
 		return false;
 	if (window)
 		return true;
+	if (!ap_on)
+		return false;
 	if (angle_deg == LID_ANGLE_UNRELIABLE)
 		return was_fast;
 	if (was_fast)
