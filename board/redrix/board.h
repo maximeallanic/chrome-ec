@@ -24,6 +24,15 @@
 #define CONFIG_HIBERNATE_PSL_VCC1_RST_WAKEUP
 
 /*
+ * Hibernate the EC 10 minutes after shutdown on battery instead of 1 hour (the
+ * default): it then draws almost nothing. It wakes on the PSL inputs (AC,
+ * power button, lid), as after any hibernation, and the charge band of the
+ * sustainer is restored by charger_init() at that reset.
+ */
+#undef CONFIG_HIBERNATE_DELAY_SEC
+#define CONFIG_HIBERNATE_DELAY_SEC 600
+
+/*
  * Display charge = real charge. The defaults (full factor 97, host shutdown 4)
  * are Chrome OS powerd's convention: display = (real - 4) / 93, which made the
  * 75-80 band below hold the battery at 74-78 % as the ACPI battery of Linux
