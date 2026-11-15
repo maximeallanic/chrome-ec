@@ -9,9 +9,6 @@
 #include "test_util.h"
 #include "util.h"
 
-#define TICKS_PER_BREATH \
-	(LED_POLICY_BREATH_PERIOD_MS / LED_POLICY_BREATH_TICK_MS)
-
 static struct led_policy_battery bat(enum led_pwr_state s, bool ac, int pct,
 				     unsigned int ticks)
 {
@@ -114,62 +111,11 @@ static int test_unsettled_states_keep(void)
 
 static int test_power_targets(void)
 {
-	TEST_EQ(led_policy_power_target(LED_POLICY_POWER_ON, 0),
+	TEST_EQ(led_policy_power_target(LED_POLICY_POWER_ON),
 		LED_POLICY_LEVEL_MAX, "%d");
-	TEST_EQ(led_policy_power_target(LED_POLICY_POWER_ON, 123456),
-		LED_POLICY_LEVEL_MAX, "%d");
-	TEST_EQ(led_policy_power_target(LED_POLICY_POWER_OFF, 0), 0, "%d");
-	return EC_SUCCESS;
-}
-
-static int test_breath_shape(void)
-{
-	const uint32_t half = LED_POLICY_BREATH_PERIOD_MS / 2;
-	int i, prev, lo = LED_POLICY_LEVEL_MAX, hi = 0;
-
-	/* Starts at its peak, bottoms out at half a period, peaks again. */
-	TEST_EQ(led_policy_power_target(LED_POLICY_POWER_SUSPEND, 0),
-		LED_POLICY_BREATH_PEAK, "%d");
-	TEST_EQ(led_policy_power_target(LED_POLICY_POWER_SUSPEND, half),
-		LED_POLICY_BREATH_FLOOR, "%d");
-	TEST_EQ(led_policy_power_target(LED_POLICY_POWER_SUSPEND,
-					LED_POLICY_BREATH_PERIOD_MS),
-		LED_POLICY_BREATH_PEAK, "%d");
-
-	/* Monotonic down then up, never past the peak. */
-	prev = led_policy_power_target(LED_POLICY_POWER_SUSPEND, 0);
-	for (i = 1; i <= TICKS_PER_BREATH; i++) {
-		int v = led_policy_power_target(LED_POLICY_POWER_SUSPEND,
-						i * LED_POLICY_BREATH_TICK_MS);
-
-		if (i * LED_POLICY_BREATH_TICK_MS <= half)
-			TEST_ASSERT(v <= prev);
-		else
-			TEST_ASSERT(v >= prev);
-		lo = MIN(lo, v);
-		hi = MAX(hi, v);
-		prev = v;
-	}
-	/* The ticks do not land exactly on the trough. */
-	TEST_NEAR(lo, LED_POLICY_BREATH_FLOOR, 3, "%d");
-	TEST_EQ(hi, LED_POLICY_BREATH_PEAK, "%d");
-
-	/*
-	 * Smooth at the pace the LED task ticks while breathing: a tick moves
-	 * the level by at most ~12 % of the peak, and the fade (which follows
-	 * the target one tick at a time) is always able to keep up.
-	 */
-	for (i = 0; i < TICKS_PER_BREATH; i++) {
-		int a = led_policy_power_target(
-			LED_POLICY_POWER_SUSPEND,
-			i * LED_POLICY_BREATH_TICK_MS);
-		int b = led_policy_power_target(
-			LED_POLICY_POWER_SUSPEND,
-			(i + 1) * LED_POLICY_BREATH_TICK_MS);
-
-		TEST_ASSERT(ABS(a - b) <= LED_POLICY_BREATH_PEAK * 12 / 100);
-		TEST_ASSERT(ABS(a - b) <= LED_POLICY_FADE_STEP);
-	}
+	TEST_EQ(led_policy_power_target(LED_POLICY_POWER_SUSPEND),
+		LED_POLICY_SUSPEND_LEVEL, "%d");
+	TEST_EQ(led_policy_power_target(LED_POLICY_POWER_OFF), 0, "%d");
 	return EC_SUCCESS;
 }
 
@@ -180,30 +126,20 @@ static int pwm_steps(int level)
 		0xffff / 2) / 0xffff;
 }
 
-static int test_breath_never_goes_dark(void)
+static int test_suspend_is_a_faint_steady_glow(void)
 {
-	int ms;
-
 	/*
-	 * The PWM turns a duty that rounds to zero steps into a dark LED: the
-	 * whole breath must stay clear of that, with room for the first lit
-	 * steps not to double in brightness (at least 2 steps at the floor).
+	 * One level for the whole suspend: the target takes no time, so
+	 * nothing can make the LED task wake the sleeping EC to change it.
+	 * Faint (well under the S0 level, ~9 % duty) but clearly lit: the PWM
+	 * turns a duty that rounds to zero steps into a dark LED.
 	 */
-	TEST_ASSERT(pwm_steps(LED_POLICY_BREATH_FLOOR) >= 2);
-	for (ms = 0; ms < LED_POLICY_BREATH_PERIOD_MS; ms += 10)
-		TEST_ASSERT(pwm_steps(led_policy_power_target(
-				    LED_POLICY_POWER_SUSPEND, ms)) >= 2);
+	TEST_ASSERT(LED_POLICY_SUSPEND_LEVEL < LED_POLICY_LEVEL_MAX / 2);
+	TEST_NEAR(led_policy_power_duty(LED_POLICY_SUSPEND_LEVEL),
+		  0xffff * 9 / 100, 0xffff / 100, "%d");
+	TEST_ASSERT(pwm_steps(LED_POLICY_SUSPEND_LEVEL) >= 8);
 	/* The resolution is the one the board configures at 150 Hz. */
 	TEST_EQ(LED_POLICY_POWER_PWM_STEPS, 218, "%d");
-	return EC_SUCCESS;
-}
-
-static int test_breathing_wake_rate(void)
-{
-	/* The EC leaves deep sleep at most 5 times a second to breathe. */
-	TEST_ASSERT(1000 / LED_POLICY_BREATH_TICK_MS <= 5);
-	/* Fades keep their own, finer tick. */
-	TEST_ASSERT(LED_POLICY_POWER_TICK_MS < LED_POLICY_BREATH_TICK_MS);
 	return EC_SUCCESS;
 }
 
@@ -232,6 +168,11 @@ static int test_fades(void)
 	TEST_EQ(led_policy_power_step(500, 500), 500, "%d");
 	/* A small gap closes in one step. */
 	TEST_EQ(led_policy_power_step(500, 510), 510, "%d");
+	/* S0 to the suspend glow and back end exactly on their level. */
+	TEST_ASSERT(fade_ticks(LED_POLICY_LEVEL_MAX, LED_POLICY_SUSPEND_LEVEL) <=
+		    full);
+	TEST_ASSERT(fade_ticks(LED_POLICY_SUSPEND_LEVEL, LED_POLICY_LEVEL_MAX) <=
+		    full);
 	return EC_SUCCESS;
 }
 
@@ -246,9 +187,6 @@ static int test_duty(void)
 	TEST_EQ(led_policy_power_duty(LED_POLICY_LEVEL_MAX + 7), 0xffff, "%d");
 	/* Perceptual: half the lightness is about a quarter of the duty. */
 	TEST_NEAR(led_policy_power_duty(500), 0xffff / 4, 64, "%d");
-	/* The breathing peak is ~40 % duty. */
-	TEST_NEAR(led_policy_power_duty(LED_POLICY_BREATH_PEAK), 0xffff * 40 / 100,
-		  0xffff / 100, "%d");
 	for (l = 0; l <= LED_POLICY_LEVEL_MAX; l++) {
 		uint16_t d = led_policy_power_duty(l);
 
@@ -286,9 +224,7 @@ void run_test(int argc, const char **argv)
 	RUN_TEST(test_error_blinks_fast_on_both_ports);
 	RUN_TEST(test_unsettled_states_keep);
 	RUN_TEST(test_power_targets);
-	RUN_TEST(test_breath_shape);
-	RUN_TEST(test_breath_never_goes_dark);
-	RUN_TEST(test_breathing_wake_rate);
+	RUN_TEST(test_suspend_is_a_faint_steady_glow);
 	RUN_TEST(test_fades);
 	RUN_TEST(test_duty);
 	RUN_TEST(test_level_from_percent);

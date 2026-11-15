@@ -36,7 +36,7 @@ const struct pwm_t pwm_channels[] = {
 		.channel = 1,
 		/*
 		 * The LED is wired active low. DSLEEP runs the PWM from the
-		 * 32 kHz clock so that it keeps breathing while the EC sleeps
+		 * 32 kHz clock so that it stays lit while the EC sleeps
 		 * in suspend; see LED_POLICY_POWER_PWM_HZ for the frequency.
 		 */
 		.flags = PWM_CONFIG_ACTIVE_LOW | PWM_CONFIG_DSLEEP,

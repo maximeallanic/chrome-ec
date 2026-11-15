@@ -194,42 +194,24 @@ static enum led_policy_power_mode power_mode(void)
 }
 
 /* State of the power LED, seeded by led_pwm_init(). */
-static enum led_policy_power_mode power_mode_now = LED_POLICY_POWER_OFF;
-static uint32_t power_mode_start_us;
 static int power_level;
 static uint16_t duty_written;
 static bool duty_is_written;
 
 /*
- * Step the power LED toward its target. Returns how long the LED task may
- * sleep before the next step, in milliseconds, or 0 when the power LED needs
- * nothing: LED_POLICY_POWER_TICK_MS while a level is fading,
- * LED_POLICY_BREATH_TICK_MS while it only breathes in suspend (the EC leaves
- * deep sleep for each of those wakes).
+ * Step the power LED toward its target. Returns true while the level is still
+ * fading: the LED task then comes back after LED_POLICY_POWER_TICK_MS. Once
+ * the level is reached the power LED asks for nothing, in suspend included:
+ * its level there is steady, so the sleeping EC is neither woken nor made to
+ * rewrite the PWM duty for it.
  */
-static uint32_t led_set_power(uint32_t now_us)
+static bool led_set_power(void)
 {
-	enum led_policy_power_mode now = power_mode();
-	bool automatic = led_auto_control_is_enabled(EC_LED_ID_POWER_LED);
 	uint16_t duty;
 	int target;
 
-	if (now != power_mode_now) {
-		power_mode_now = now;
-		power_mode_start_us = now_us;
-	}
-	/*
-	 * Keep the start within one breath of now: the microsecond clock
-	 * wraps every ~71 min, which is not a whole number of breaths.
-	 */
-	power_mode_start_us += (now_us - power_mode_start_us) /
-			       (LED_POLICY_BREATH_PERIOD_MS * MSEC) *
-			       (LED_POLICY_BREATH_PERIOD_MS * MSEC);
-
-	if (automatic)
-		target = led_policy_power_target(
-			power_mode_now,
-			(now_us - power_mode_start_us) / MSEC);
+	if (led_auto_control_is_enabled(EC_LED_ID_POWER_LED))
+		target = led_policy_power_target(power_mode());
 	else
 		target = power_level_manual < 0 ? power_level :
 						  power_level_manual;
@@ -241,11 +223,7 @@ static uint32_t led_set_power(uint32_t now_us)
 		duty_written = duty;
 		duty_is_written = true;
 	}
-	if (power_level != target)
-		return LED_POLICY_POWER_TICK_MS;
-	if (automatic && power_mode_now == LED_POLICY_POWER_SUSPEND)
-		return LED_POLICY_BREATH_TICK_MS;
-	return 0;
+	return power_level != target;
 }
 
 /*
@@ -256,9 +234,7 @@ static uint32_t led_set_power(uint32_t now_us)
  */
 static void led_pwm_init(void)
 {
-	power_mode_now = power_mode();
-	power_mode_start_us = get_time().le.lo;
-	power_level = led_policy_power_target(power_mode_now, 0);
+	power_level = led_policy_power_target(power_mode());
 	led_set_power_level(power_level);
 	pwm_enable(PWM_CH_PWR_LED, 1);
 }
@@ -286,7 +262,7 @@ void led_task(void *u)
 
 	while (1) {
 		uint32_t now = get_time().le.lo;
-		uint32_t power_wait_ms = led_set_power(now);
+		bool fading = led_set_power();
 		uint32_t wait;
 
 		if (!time_after(next_battery, now)) {
@@ -295,8 +271,8 @@ void led_task(void *u)
 		}
 
 		wait = next_battery - now;
-		if (power_wait_ms && wait > power_wait_ms * MSEC)
-			wait = power_wait_ms * MSEC;
+		if (fading && wait > LED_POLICY_POWER_TICK_MS * MSEC)
+			wait = LED_POLICY_POWER_TICK_MS * MSEC;
 		task_wait_event(wait);
 	}
 }

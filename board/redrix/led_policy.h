@@ -10,7 +10,7 @@
  * limit), off on battery. Blinking is kept for what needs attention: a low
  * battery (amber, 1 s on / 1 s off) and a charger error (amber, 0.5 s).
  *
- * Power LED (PWM): on in S0, a slow breathing in suspend, off when off;
+ * Power LED (PWM): on in S0, a faint steady glow in suspend, off when off;
  * every change of level is a fade. The keyboard backlight (kblight_fade.c)
  * uses the same fade.
  */
@@ -108,23 +108,18 @@ led_policy_battery(enum led_pwr_state state, bool ac, int percent,
 /* A fade from off to full (or back) takes LED_POLICY_FADE_MS. */
 #define LED_POLICY_FADE_MS 400
 /*
- * Breathing in suspend: one full cycle, its peak (~40 % duty) and the faint
- * glow it falls back to instead of going dark (see LED_POLICY_POWER_PWM_HZ).
+ * Level in suspend: a faint, steady glow (9 % duty). Steady on purpose: the
+ * LED breathed here once, the LED task waking the sleeping EC five times a
+ * second to rewrite the duty, and with the lid closed (the only case where
+ * the EC really reaches deep sleep in S3, keyboard scanning being off) the EC
+ * then reset on its watchdog when the lid opened. A fixed duty needs no wake
+ * and no register write while the AP sleeps.
  */
-#define LED_POLICY_BREATH_PERIOD_MS 5000
-#define LED_POLICY_BREATH_PEAK 630
-#define LED_POLICY_BREATH_FLOOR 100
-/*
- * While it only breathes, the LED task wakes the sleeping EC every
- * LED_POLICY_BREATH_TICK_MS (a fade still ticks every
- * LED_POLICY_POWER_TICK_MS). Each tick moves the breath by at most ~12 % of
- * its range, which the eye reads as continuous.
- */
-#define LED_POLICY_BREATH_TICK_MS 200
+#define LED_POLICY_SUSPEND_LEVEL 300
 
 /*
  * PWM frequency of the power LED, which runs from the 32 kHz clock so that it
- * keeps breathing while the EC sleeps: that clock gives 32768 / HZ duty steps
+ * stays lit while the EC sleeps: that clock gives 32768 / HZ duty steps
  * (the prescaler stays at 1 up to 0xffff steps). 150 Hz leaves 218 steps and
  * no visible flicker; the 300 Hz used before left 109, of which the lowest 67
  * levels all rounded to a dark LED and the first lit ones doubled in
@@ -145,35 +140,14 @@ enum led_policy_power_mode {
 	LED_POLICY_POWER_SUSPEND,
 };
 
-/*
- * Level the power LED aims at.
- *
- * @param mode		chipset state
- * @param ms_in_mode	time spent in this mode; breathing starts at its
- *			peak so that S0 fades straight into it
- */
-static inline int led_policy_power_target(enum led_policy_power_mode mode,
-					  uint32_t ms_in_mode)
+/* Level the power LED aims at in the chipset state @mode. */
+static inline int led_policy_power_target(enum led_policy_power_mode mode)
 {
-	const uint32_t half = LED_POLICY_BREATH_PERIOD_MS / 2;
-	uint32_t phase;
-	int32_t p, s;
-
 	switch (mode) {
 	case LED_POLICY_POWER_ON:
 		return LED_POLICY_LEVEL_MAX;
 	case LED_POLICY_POWER_SUSPEND:
-		phase = (ms_in_mode % LED_POLICY_BREATH_PERIOD_MS + half) %
-			LED_POLICY_BREATH_PERIOD_MS;
-		/* Triangle 0..1000..0, starting at its top. */
-		p = phase < half ? phase * 1000 / half :
-				   (LED_POLICY_BREATH_PERIOD_MS - phase) *
-					   1000 / half;
-		/* Smoothstep: no sharp turn at either end of the breath. */
-		s = p * p / 1000 * (3000 - 2 * p) / 1000;
-		return LED_POLICY_BREATH_FLOOR +
-		       s * (LED_POLICY_BREATH_PEAK - LED_POLICY_BREATH_FLOOR) /
-			       1000;
+		return LED_POLICY_SUSPEND_LEVEL;
 	default:
 		return 0;
 	}
