@@ -31,5 +31,15 @@ const struct pwm_t pwm_channels[] = {
 		.flags = PWM_CONFIG_OPEN_DRAIN,
 		.freq = 25000
 	},
+	[PWM_CH_PWR_LED] = {
+		.channel = 1,
+		/*
+		 * The LED is wired active low. DSLEEP runs the PWM from the
+		 * 32 kHz clock so that it keeps breathing while the EC sleeps
+		 * in suspend; 300 Hz leaves ~109 duty steps and no flicker.
+		 */
+		.flags = PWM_CONFIG_ACTIVE_LOW | PWM_CONFIG_DSLEEP,
+		.freq = 300,
+	},
 };
 BUILD_ASSERT(ARRAY_SIZE(pwm_channels) == PWM_CH_COUNT);

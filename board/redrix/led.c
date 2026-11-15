@@ -2,7 +2,7 @@
  * Use of this source code is governed by a BSD-style license that can be
  * found in the LICENSE file.
  *
- * Power and battery LED control for Redrix
+ * Power and battery LED control for Redrix. The policy lives in led_policy.h.
  */
 
 #include "battery.h"
@@ -10,24 +10,20 @@
 #include "charge_state.h"
 #include "chipset.h"
 #include "ec_commands.h"
+#include "extpower.h"
 #include "gpio.h"
+#include "hooks.h"
 #include "host_command.h"
 #include "led_common.h"
+#include "led_policy.h"
+#include "pwm.h"
 #include "task.h"
+#include "timer.h"
 
 #include <stdint.h>
 
 #define BAT_LED_ON 0
 #define BAT_LED_OFF 1
-
-#define POWER_LED_ON 0
-#define POWER_LED_OFF 1
-
-#define LED_TICK_INTERVAL_MS (500 * MSEC)
-#define LED_CYCLE_TIME_MS (2000 * MSEC)
-#define LED_TICKS_PER_CYCLE (LED_CYCLE_TIME_MS / LED_TICK_INTERVAL_MS)
-#define LED_ON_TIME_MS (1000 * MSEC)
-#define LED_ON_TICKS (LED_ON_TIME_MS / LED_TICK_INTERVAL_MS)
 
 const enum ec_led_id supported_led_ids[] = { EC_LED_ID_LEFT_LED,
 					     EC_LED_ID_RIGHT_LED,
@@ -71,18 +67,12 @@ static void led_set_color_battery(int port, enum led_color color)
 	}
 }
 
-void led_set_color_power(enum led_color color)
+/* Level the host last set (ectool led power ...), -1 if it never did. */
+static int power_level_manual = -1;
+
+static void led_set_power_level(int level)
 {
-	switch (color) {
-	case LED_OFF:
-		gpio_set_level(GPIO_PWR_LED_WHITE_L, POWER_LED_OFF);
-		break;
-	case LED_WHITE:
-		gpio_set_level(GPIO_PWR_LED_WHITE_L, POWER_LED_ON);
-		break;
-	default:
-		break;
-	}
+	pwm_set_raw_duty(PWM_CH_PWR_LED, led_policy_power_duty(level));
 }
 
 void led_get_brightness_range(enum ec_led_id led_id, uint8_t *brightness_range)
@@ -125,9 +115,9 @@ int led_set_brightness(enum ec_led_id led_id, const uint8_t *brightness)
 		break;
 	case EC_LED_ID_POWER_LED:
 		if (brightness[EC_LED_COLOR_WHITE] != 0)
-			led_set_color_power(LED_WHITE);
+			power_level_manual = LED_POLICY_LEVEL_MAX;
 		else
-			led_set_color_power(LED_OFF);
+			power_level_manual = 0;
 		break;
 	default:
 		return EC_ERROR_PARAM1;
@@ -137,108 +127,104 @@ int led_set_brightness(enum ec_led_id led_id, const uint8_t *brightness)
 }
 
 /*
- * Set active charge port color to the parameter, turn off all others.
- * If no port is active (-1), turn off all LEDs.
+ * Show @color on the active charge port, every other port off; with no
+ * active port (-1), all off. With @all_ports, every port shows @color.
  */
-static void set_active_port_color(enum led_color color)
+static void set_port_colors(enum led_color color, bool all_ports)
 {
 	int port = charge_manager_get_active_charge_port();
 
 	if (led_auto_control_is_enabled(EC_LED_ID_RIGHT_LED))
 		led_set_color_battery(RIGHT_PORT,
-				      (port == RIGHT_PORT) ? color : LED_OFF);
+				      (all_ports || port == RIGHT_PORT) ?
+					      color :
+					      LED_OFF);
 	if (led_auto_control_is_enabled(EC_LED_ID_LEFT_LED))
 		led_set_color_battery(LEFT_PORT,
-				      (port == LEFT_PORT) ? color : LED_OFF);
+				      (all_ports || port == LEFT_PORT) ?
+					      color :
+					      LED_OFF);
 }
 
 static void led_set_battery(void)
 {
 	static unsigned int battery_ticks;
+	struct led_policy_battery r;
 
-	battery_ticks++;
-
-	switch (led_pwr_get_state()) {
-	case LED_PWRS_CHARGE:
-		/* Always indicate when charging, even in suspend. */
-		set_active_port_color(LED_AMBER);
+	r = led_policy_battery(led_pwr_get_state(), extpower_is_present(),
+			       charge_get_percent(), battery_ticks++);
+	switch (r.color) {
+	case LED_POLICY_OFF:
+		set_port_colors(LED_OFF, r.all_ports);
 		break;
-	case LED_PWRS_DISCHARGE:
-		if (led_auto_control_is_enabled(EC_LED_ID_RIGHT_LED)) {
-			if (charge_get_percent() < 10)
-				led_set_color_battery(
-					RIGHT_PORT,
-					(battery_ticks % LED_TICKS_PER_CYCLE <
-					 LED_ON_TICKS) ?
-						LED_AMBER :
-						LED_OFF);
-			else
-				led_set_color_battery(RIGHT_PORT, LED_OFF);
-		}
-
-		if (led_auto_control_is_enabled(EC_LED_ID_LEFT_LED)) {
-			if (charge_get_percent() < 10)
-				led_set_color_battery(
-					LEFT_PORT,
-					(battery_ticks % LED_TICKS_PER_CYCLE <
-					 LED_ON_TICKS) ?
-						LED_AMBER :
-						LED_OFF);
-			else
-				led_set_color_battery(LEFT_PORT, LED_OFF);
-		}
+	case LED_POLICY_AMBER:
+		set_port_colors(LED_AMBER, r.all_ports);
 		break;
-	case LED_PWRS_ERROR:
-		if (led_auto_control_is_enabled(EC_LED_ID_RIGHT_LED)) {
-			led_set_color_battery(
-				RIGHT_PORT,
-				(battery_ticks & 0x1) ? LED_AMBER : LED_OFF);
-		}
-
-		if (led_auto_control_is_enabled(EC_LED_ID_LEFT_LED)) {
-			led_set_color_battery(LEFT_PORT, (battery_ticks & 0x1) ?
-								 LED_AMBER :
-								 LED_OFF);
-		}
-		break;
-	case LED_PWRS_CHARGE_NEAR_FULL:
-		set_active_port_color(LED_WHITE);
-		break;
-	case LED_PWRS_IDLE: /* External power connected in IDLE */
-		set_active_port_color(LED_WHITE);
-		break;
-	case LED_PWRS_FORCED_IDLE:
-		set_active_port_color(
-			(battery_ticks % LED_TICKS_PER_CYCLE < LED_ON_TICKS) ?
-				LED_AMBER :
-				LED_OFF);
+	case LED_POLICY_WHITE:
+		set_port_colors(LED_WHITE, r.all_ports);
 		break;
 	default:
-		/* Other states don't alter LED behavior */
+		/* Charger not settled: leave the LEDs as they are. */
 		break;
 	}
 }
 
-static void led_set_power(void)
+static enum led_policy_power_mode power_mode(void)
 {
 	if (chipset_in_state(CHIPSET_STATE_ON))
-		led_set_color_power(LED_WHITE);
-	else
-		led_set_color_power(LED_OFF);
+		return LED_POLICY_POWER_ON;
+	if (chipset_in_state(CHIPSET_STATE_ANY_SUSPEND))
+		return LED_POLICY_POWER_SUSPEND;
+	return LED_POLICY_POWER_OFF;
 }
+
+static void led_set_power(void)
+{
+	static enum led_policy_power_mode mode = LED_POLICY_POWER_OFF;
+	static uint32_t mode_ms;
+	static int level;
+	enum led_policy_power_mode now = power_mode();
+	int target;
+
+	if (now != mode) {
+		mode = now;
+		mode_ms = 0;
+	} else {
+		/* Kept within one breath: a free-running count would wrap. */
+		mode_ms = (mode_ms + LED_POLICY_POWER_TICK_MS) %
+			  LED_POLICY_BREATH_PERIOD_MS;
+	}
+
+	if (led_auto_control_is_enabled(EC_LED_ID_POWER_LED))
+		target = led_policy_power_target(mode, mode_ms);
+	else
+		target = power_level_manual < 0 ? level : power_level_manual;
+
+	level = led_policy_power_step(level, target);
+	led_set_power_level(level);
+}
+
+static void led_pwm_init(void)
+{
+	led_set_power_level(0);
+	pwm_enable(PWM_CH_PWR_LED, 1);
+}
+DECLARE_HOOK(HOOK_INIT, led_pwm_init, HOOK_PRIO_DEFAULT);
 
 void led_task(void *u)
 {
+	unsigned int tick = 0;
 	uint32_t start_time;
 	uint32_t task_duration;
 
 	while (1) {
 		start_time = get_time().le.lo;
 
-		if (led_auto_control_is_enabled(EC_LED_ID_POWER_LED))
-			led_set_power();
-
-		led_set_battery();
+		led_set_power();
+		if (tick++ % (LED_POLICY_BATTERY_TICK_MS /
+			      LED_POLICY_POWER_TICK_MS) ==
+		    0)
+			led_set_battery();
 
 		/* Compute time for this iteration */
 		task_duration = get_time().le.lo - start_time;
@@ -246,7 +232,8 @@ void led_task(void *u)
 		 * Compute wait time required to for next desired LED tick. If
 		 * the duration exceeds the tick time, then don't sleep.
 		 */
-		if (task_duration < LED_TICK_INTERVAL_MS)
-			crec_usleep(LED_TICK_INTERVAL_MS - task_duration);
+		if (task_duration < LED_POLICY_POWER_TICK_MS * MSEC)
+			crec_usleep(LED_POLICY_POWER_TICK_MS * MSEC -
+				    task_duration);
 	}
 }
