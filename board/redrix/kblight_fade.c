@@ -82,8 +82,12 @@ static int kblight_fade_enable(int enable)
 	 * come back through the host command then): lit while the AP sleeps,
 	 * deep sleep would freeze the PWM, or the sleep mask would drain the
 	 * battery. The lid hook can ask for it in S3.
+	 *
+	 * HOOK_CHIPSET_RESUME runs in POWER_S3S0, where chipset_in_state(ON)
+	 * is still false: ask for the state the chipset is in or heading to
+	 * (true in S0 and S3S0, false in S3 and S0S3).
 	 */
-	if (enable && !chipset_in_state(CHIPSET_STATE_ON))
+	if (enable && !chipset_in_or_transitioning_to_state(CHIPSET_STATE_ON))
 		enable = 0;
 	if (enable && !pwm_get_enabled(PWM_CH_KBLIGHT)) {
 		/* Off until now: fade in from black. */
