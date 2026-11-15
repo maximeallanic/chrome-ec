@@ -149,6 +149,14 @@
 /* System has back-lit keyboard */
 #define CONFIG_PWM_KBLIGHT
 
+/*
+ * PROCHOT also comes from the charger: while a USB-PD contract switches to
+ * 20 V the input current is held at 125 mA and the charger asserts PROCHOT
+ * for ~200 ms. Spinning the fans to 100 % then helps nothing; they follow
+ * the temperature sensors (thermal.c) whatever the cause of the heat.
+ */
+#define CONFIG_THROTTLE_AP_NO_FAN
+
 /* I2C Bus Configuration */
 
 #define I2C_PORT_SENSOR NPCX_I2C_PORT0_0

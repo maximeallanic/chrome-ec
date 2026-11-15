@@ -1,0 +1,116 @@
+/* Copyright 2026 The ChromiumOS Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file.
+ *
+ * Keyboard backlight of Redrix: the PWM driver of common/pwm_kblight.c, with
+ * every change of brightness played as a fade (led_policy.h), whoever asks
+ * for it: the AP through the host command, resume, suspend, the lid.
+ *
+ * Deep sleep (allowed once the AP is suspended or off) stops this PWM's clock
+ * wherever the duty is, so the EC stays out of it while a fade runs.
+ */
+
+#include "chipset.h"
+#include "common.h"
+#include "hooks.h"
+#include "keyboard_backlight.h"
+#include "led_policy.h"
+#include "pwm.h"
+#include "system.h"
+
+/* Level the backlight is fading toward while enabled. */
+static int target;
+/* Level shown now. */
+static int level;
+/* Enable state asked for; the PWM stays on until a fade out is over. */
+static bool enabled;
+/* A tick is scheduled: a new request joins the running fade. */
+static bool ticking;
+
+static void kblight_fade_tick(void);
+DECLARE_DEFERRED(kblight_fade_tick);
+
+static void kblight_fade_tick(void)
+{
+	int aim = enabled ? target : 0;
+
+	level = led_policy_power_step(level, aim);
+	pwm_set_raw_duty(PWM_CH_KBLIGHT, led_policy_power_duty(level));
+	if (level != aim) {
+		ticking = true;
+		disable_sleep(SLEEP_MASK_PWM);
+		hook_call_deferred(&kblight_fade_tick_data,
+				   LED_POLICY_POWER_TICK_MS * MSEC);
+		return;
+	}
+	ticking = false;
+	if (!enabled)
+		pwm_enable(PWM_CH_KBLIGHT, 0);
+	enable_sleep(SLEEP_MASK_PWM);
+}
+
+static void kblight_fade_kick(void)
+{
+	if (ticking)
+		return;
+	ticking = true;
+	hook_call_deferred(&kblight_fade_tick_data, 0);
+}
+
+static int kblight_fade_init(void)
+{
+	enabled = false;
+	ticking = false;
+	target = 0;
+	level = 0;
+	pwm_set_raw_duty(PWM_CH_KBLIGHT, 0);
+	pwm_enable(PWM_CH_KBLIGHT, 0);
+	return EC_SUCCESS;
+}
+
+static int kblight_fade_set(int percent)
+{
+	target = led_policy_level_from_percent(percent);
+	kblight_fade_kick();
+	return EC_SUCCESS;
+}
+
+static int kblight_fade_enable(int enable)
+{
+	/*
+	 * Only the running AP lights it (boot, resume and lid changes all
+	 * come back through the host command then): lit while the AP sleeps,
+	 * deep sleep would freeze the PWM, or the sleep mask would drain the
+	 * battery. The lid hook can ask for it in S3.
+	 */
+	if (enable && !chipset_in_state(CHIPSET_STATE_ON))
+		enable = 0;
+	if (enable && !pwm_get_enabled(PWM_CH_KBLIGHT)) {
+		/* Off until now: fade in from black. */
+		level = 0;
+		pwm_set_raw_duty(PWM_CH_KBLIGHT, 0);
+		pwm_enable(PWM_CH_KBLIGHT, 1);
+	}
+	enabled = enable;
+	kblight_fade_kick();
+	return EC_SUCCESS;
+}
+
+/* The state asked for, not the PWM's: it stays on during a fade out. */
+static int kblight_fade_get_enabled(void)
+{
+	return enabled;
+}
+
+static const struct kblight_drv kblight_fade = {
+	.init = kblight_fade_init,
+	.set = kblight_fade_set,
+	.enable = kblight_fade_enable,
+	.get_enabled = kblight_fade_get_enabled,
+};
+
+/* Called by common/keyboard_backlight.c right after it registers the PWM. */
+void board_kblight_init(void)
+{
+	kblight_register(&kblight_fade);
+}

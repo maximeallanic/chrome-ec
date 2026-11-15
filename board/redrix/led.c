@@ -178,30 +178,50 @@ static enum led_policy_power_mode power_mode(void)
 	return LED_POLICY_POWER_OFF;
 }
 
-static void led_set_power(void)
+/*
+ * Step the power LED toward its target. Returns true while the level is still
+ * moving (a fade, or the breath of suspend): the task then ticks every
+ * LED_POLICY_POWER_TICK_MS, otherwise it only wakes for the battery LEDs.
+ */
+static bool led_set_power(uint32_t now_us)
 {
 	static enum led_policy_power_mode mode = LED_POLICY_POWER_OFF;
-	static uint32_t mode_ms;
+	static uint32_t mode_start_us;
 	static int level;
+	static uint16_t duty_written;
+	static bool written;
 	enum led_policy_power_mode now = power_mode();
+	uint16_t duty;
 	int target;
 
 	if (now != mode) {
 		mode = now;
-		mode_ms = 0;
-	} else {
-		/* Kept within one breath: a free-running count would wrap. */
-		mode_ms = (mode_ms + LED_POLICY_POWER_TICK_MS) %
-			  LED_POLICY_BREATH_PERIOD_MS;
+		mode_start_us = now_us;
 	}
+	/*
+	 * Keep the start within one breath of now: the microsecond clock
+	 * wraps every ~71 min, which is not a whole number of breaths.
+	 */
+	mode_start_us += (now_us - mode_start_us) /
+			 (LED_POLICY_BREATH_PERIOD_MS * MSEC) *
+			 (LED_POLICY_BREATH_PERIOD_MS * MSEC);
 
 	if (led_auto_control_is_enabled(EC_LED_ID_POWER_LED))
-		target = led_policy_power_target(mode, mode_ms);
+		target = led_policy_power_target(
+			mode, (now_us - mode_start_us) / MSEC);
 	else
 		target = power_level_manual < 0 ? level : power_level_manual;
 
 	level = led_policy_power_step(level, target);
-	led_set_power_level(level);
+	duty = led_policy_power_duty(level);
+	if (!written || duty != duty_written) {
+		pwm_set_raw_duty(PWM_CH_PWR_LED, duty);
+		duty_written = duty;
+		written = true;
+	}
+	return level != target ||
+	       (mode == LED_POLICY_POWER_SUSPEND &&
+		led_auto_control_is_enabled(EC_LED_ID_POWER_LED));
 }
 
 static void led_pwm_init(void)
@@ -211,29 +231,33 @@ static void led_pwm_init(void)
 }
 DECLARE_HOOK(HOOK_INIT, led_pwm_init, HOOK_PRIO_DEFAULT);
 
+/* A chipset transition starts a fade: wake the task instead of waiting. */
+static void led_chipset_changed(void)
+{
+	task_wake(TASK_ID_LED);
+}
+DECLARE_HOOK(HOOK_CHIPSET_STARTUP, led_chipset_changed, HOOK_PRIO_DEFAULT);
+DECLARE_HOOK(HOOK_CHIPSET_RESUME, led_chipset_changed, HOOK_PRIO_DEFAULT);
+DECLARE_HOOK(HOOK_CHIPSET_SUSPEND, led_chipset_changed, HOOK_PRIO_DEFAULT);
+DECLARE_HOOK(HOOK_CHIPSET_SHUTDOWN, led_chipset_changed, HOOK_PRIO_DEFAULT);
+
 void led_task(void *u)
 {
-	unsigned int tick = 0;
-	uint32_t start_time;
-	uint32_t task_duration;
+	uint32_t next_battery = get_time().le.lo;
 
 	while (1) {
-		start_time = get_time().le.lo;
+		uint32_t now = get_time().le.lo;
+		bool moving = led_set_power(now);
+		uint32_t wait;
 
-		led_set_power();
-		if (tick++ % (LED_POLICY_BATTERY_TICK_MS /
-			      LED_POLICY_POWER_TICK_MS) ==
-		    0)
+		if (!time_after(next_battery, now)) {
 			led_set_battery();
+			next_battery = now + LED_POLICY_BATTERY_TICK_MS * MSEC;
+		}
 
-		/* Compute time for this iteration */
-		task_duration = get_time().le.lo - start_time;
-		/*
-		 * Compute wait time required to for next desired LED tick. If
-		 * the duration exceeds the tick time, then don't sleep.
-		 */
-		if (task_duration < LED_POLICY_POWER_TICK_MS * MSEC)
-			crec_usleep(LED_POLICY_POWER_TICK_MS * MSEC -
-				    task_duration);
+		wait = next_battery - now;
+		if (moving && wait > LED_POLICY_POWER_TICK_MS * MSEC)
+			wait = LED_POLICY_POWER_TICK_MS * MSEC;
+		task_wait_event(wait);
 	}
 }

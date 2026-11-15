@@ -217,6 +217,25 @@ static int test_duty(void)
 	return EC_SUCCESS;
 }
 
+static int test_level_from_percent(void)
+{
+	int p;
+
+	TEST_EQ(led_policy_level_from_percent(0), 0, "%d");
+	TEST_EQ(led_policy_level_from_percent(-3), 0, "%d");
+	TEST_EQ(led_policy_level_from_percent(100), LED_POLICY_LEVEL_MAX, "%d");
+	TEST_EQ(led_policy_level_from_percent(25), 500, "%d");
+	TEST_EQ(led_policy_level_from_percent(1), 100, "%d");
+	/* Round trip: the duty of the level is the percent asked for. */
+	for (p = 0; p <= 100; p++) {
+		int duty = led_policy_power_duty(
+			led_policy_level_from_percent(p));
+
+		TEST_NEAR(duty, p * 0xffff / 100, 0xffff / 100, "%d");
+	}
+	return EC_SUCCESS;
+}
+
 void run_test(int argc, const char **argv)
 {
 	RUN_TEST(test_charging_is_steady_amber);
@@ -229,5 +248,6 @@ void run_test(int argc, const char **argv)
 	RUN_TEST(test_breath_shape);
 	RUN_TEST(test_fades);
 	RUN_TEST(test_duty);
+	RUN_TEST(test_level_from_percent);
 	test_print_result();
 }

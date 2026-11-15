@@ -11,7 +11,8 @@
  * battery (amber, 1 s on / 1 s off) and a charger error (amber, 0.5 s).
  *
  * Power LED (PWM): on in S0, a slow breathing in suspend, off when off;
- * every change of level is a fade.
+ * every change of level is a fade. The keyboard backlight (kblight_fade.c)
+ * uses the same fade.
  */
 
 #ifndef __CROS_EC_REDRIX_LED_POLICY_H
@@ -178,6 +179,34 @@ static inline uint16_t led_policy_power_duty(int level)
 	/* l * l / 16 <= 62500: times 0xffff still fits in 32 bits. */
 	return l * l / 16 * 0xffffu /
 	       (LED_POLICY_LEVEL_MAX * LED_POLICY_LEVEL_MAX / 16);
+}
+
+/*
+ * Perceptual level of a PWM duty given in percent (the unit the keyboard
+ * backlight host command uses): the inverse of led_policy_power_duty().
+ */
+static inline int led_policy_level_from_percent(int percent)
+{
+	uint32_t sq, root = 0, bit = 1u << 20;
+
+	if (percent <= 0)
+		return 0;
+	if (percent >= 100)
+		return LED_POLICY_LEVEL_MAX;
+	/* Integer square root of percent * 10^4 (at most 10^6). */
+	sq = (uint32_t)percent * 10000;
+	while (bit > sq)
+		bit >>= 2;
+	while (bit) {
+		if (sq >= root + bit) {
+			sq -= root + bit;
+			root = (root >> 1) + bit;
+		} else {
+			root >>= 1;
+		}
+		bit >>= 2;
+	}
+	return root;
 }
 
 #endif /* __CROS_EC_REDRIX_LED_POLICY_H */
