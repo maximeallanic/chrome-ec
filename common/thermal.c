@@ -61,7 +61,7 @@ static int first_read_delay = CONFIG_TEMP_SENSOR_FIRST_READ_DELAY_MS;
 
 static void thermal_control(void)
 {
-	int i, j, t, rv;
+	int i, j, t = 0, rv;
 	int count_over[EC_TEMP_THRESH_COUNT];
 	int count_under[EC_TEMP_THRESH_COUNT];
 	int num_valid_limits[EC_TEMP_THRESH_COUNT];
@@ -97,8 +97,9 @@ static void thermal_control(void)
 		rv = temp_sensor_read(i, &t);
 
 #if defined(CONFIG_FANS) && defined(CONFIG_CUSTOM_FAN_CONTROL)
-		/* Store all sensors value */
-		temp[i] = K_TO_C(t);
+		/* Store all sensors value, t is only valid if the read worked */
+		temp[i] = rv == EC_SUCCESS ? K_TO_C(t) :
+					     THERMAL_TEMP_C_NOT_READ;
 #endif
 
 		if (rv != EC_SUCCESS)

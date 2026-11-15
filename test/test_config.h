@@ -341,6 +341,17 @@ int board_discharge_on_ac(int enabled);
 int ncp15wb_calculate_temp(uint16_t adc);
 #endif
 
+#ifdef TEST_THERMAL_CUSTOM_FAN
+#define CONFIG_CHIPSET_CAN_THROTTLE
+#define CONFIG_FANS 1
+#define CONFIG_CUSTOM_FAN_CONTROL
+#define CONFIG_I2C
+#define CONFIG_I2C_CONTROLLER
+#define CONFIG_TEMP_SENSOR
+#define CONFIG_THROTTLE_AP
+#define I2C_PORT_THERMAL 0
+#endif
+
 #ifdef TEST_FAN
 #define CONFIG_FANS 1
 #endif

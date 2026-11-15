@@ -23,11 +23,17 @@ extern struct ec_thermal_config thermal_params[];
 /* Helper function to compute percent cooling */
 int thermal_fan_percent(int low, int high, int cur);
 
+/* Value in the array passed to board_override_fan_control() for a sensor
+ * that could not be read (below absolute zero: never a real temperature).
+ */
+#define THERMAL_TEMP_C_NOT_READ (-300)
+
 /* Allow board custom fan control. Called after reading temperature sensors.
  *
  * @param fan Fan ID to control (0 to CONFIG_FANS)
  * @param tmp Array of temperatures (C) for each temperature sensor (size
- *            TEMP_SENSOR_COUNT)
+ *            TEMP_SENSOR_COUNT), THERMAL_TEMP_C_NOT_READ for a sensor that
+ *            could not be read
  */
 void board_override_fan_control(int fan, int *tmp);
 
