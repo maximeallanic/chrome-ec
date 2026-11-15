@@ -2187,6 +2187,16 @@
 /* Number of cooling fans. Undef if none. */
 #undef CONFIG_FANS
 
+/*
+ * Band (percent of display charge) the battery sustainer holds from the init
+ * of the EC on, before the host sets its own. Both or none; needs
+ * CONFIG_CHARGER_DISCHARGE_ON_AC. Without them the sustainer starts disabled.
+ * The host (EC_CMD_CHARGE_CONTROL) overrides or disables it until the next
+ * reset of the EC.
+ */
+#undef CONFIG_BATTERY_SUSTAINER_DEFAULT_LOWER
+#undef CONFIG_BATTERY_SUSTAINER_DEFAULT_UPPER
+
 /* Percentage to which all fans are set at initiation */
 #define CONFIG_FAN_INIT_SPEED 100
 

@@ -23,6 +23,29 @@
  */
 #define CONFIG_HIBERNATE_PSL_VCC1_RST_WAKEUP
 
+/*
+ * Display charge = real charge. The defaults (full factor 97, host shutdown 4)
+ * are Chrome OS powerd's convention: display = (real - 4) / 93, which made the
+ * 75-80 band below hold the battery at 74-78 % as the ACPI battery of Linux
+ * shows it. Nothing here depends on them: the EC shuts down on the real
+ * charge (BATTERY_LEVEL_SHUTDOWN, 3 %), "full" is the real charge >= 90 % with
+ * no current wanted by the battery (calc_is_full()); the display charge only
+ * feeds the sustainer, battery_near_full() (charge LED) and EC_CMD_DISPLAY_SOC,
+ * and the host shutdown percentage only the BATTERY_CRITICAL host event, which
+ * now comes at 0 % instead of 4 %.
+ */
+#undef CONFIG_BATT_HOST_FULL_FACTOR
+#define CONFIG_BATT_HOST_FULL_FACTOR 100
+#undef CONFIG_BATT_HOST_SHUTDOWN_PERCENTAGE
+#define CONFIG_BATT_HOST_SHUTDOWN_PERCENTAGE 0
+
+/*
+ * Hold the battery between 75 and 80 % (real charge) from every EC reset on (the sustainer
+ * is RAM only): a machine switched off on AC no longer charges to 100 %.
+ */
+#define CONFIG_BATTERY_SUSTAINER_DEFAULT_LOWER 75
+#define CONFIG_BATTERY_SUSTAINER_DEFAULT_UPPER 80
+
 /* Chipset */
 #define CONFIG_CHIPSET_RESUME_INIT_HOOK
 

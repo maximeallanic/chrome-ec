@@ -1287,8 +1287,44 @@ test_static int test_removed_battery_reports_absent(void)
 	return EC_SUCCESS;
 }
 
+/* The EC's charger_init() runs at every reset of the EC (HOOK_INIT). */
+void charger_init(void);
+
+test_static int test_default_sustainer_band(void)
+{
+	struct ec_response_charge_control r;
+
+	/* Straight after the init hook: the board's default band is in force. */
+	TEST_ASSERT(battery_sustainer_enabled());
+	TEST_EQ(battery_sustainer_get(3, &r), EC_RES_SUCCESS, "%d");
+	TEST_EQ(r.sustain_soc.lower, 75, "%d");
+	TEST_EQ(r.sustain_soc.upper, 80, "%d");
+	TEST_EQ(r.flags, 0, "%d");
+
+	/* The host overrides it, for as long as the EC does not reset... */
+	TEST_EQ(battery_sustainer_set(3, 60, 70, 0), EC_RES_SUCCESS, "%d");
+	TEST_EQ(battery_sustainer_get(3, &r), EC_RES_SUCCESS, "%d");
+	TEST_EQ(r.sustain_soc.lower, 60, "%d");
+	TEST_EQ(r.sustain_soc.upper, 70, "%d");
+	TEST_EQ(battery_sustainer_set(3, -1, -1, 0), EC_RES_SUCCESS, "%d");
+	TEST_ASSERT(!battery_sustainer_enabled());
+
+	/* ... and a reset of the EC brings the default band back. */
+	charger_init();
+	TEST_ASSERT(battery_sustainer_enabled());
+	TEST_EQ(battery_sustainer_get(3, &r), EC_RES_SUCCESS, "%d");
+	TEST_EQ(r.sustain_soc.lower, 75, "%d");
+	TEST_EQ(r.sustain_soc.upper, 80, "%d");
+
+	/* The other tests start without a band, as they always did. */
+	TEST_EQ(battery_sustainer_set(3, -1, -1, 0), EC_RES_SUCCESS, "%d");
+	TEST_ASSERT(!battery_sustainer_enabled());
+	return EC_SUCCESS;
+}
+
 void run_test(int argc, const char **argv)
 {
+	RUN_TEST(test_default_sustainer_band);
 	RUN_TEST(test_charge_state);
 	RUN_TEST(test_static_read_failure_keeps_last_good);
 	RUN_TEST(test_static_read_failure_tracks_ac);

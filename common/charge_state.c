@@ -1003,7 +1003,18 @@ void charger_init(void)
 	 */
 	battery_get_params(&curr.batt);
 
+	/*
+	 * The sustainer lives in RAM and every reset of the EC (hibernate,
+	 * reflash, panic, jump) forgets it: start from the board's band, which
+	 * the host can still change or disable until the next reset.
+	 */
+#if defined(CONFIG_BATTERY_SUSTAINER_DEFAULT_LOWER) && \
+	defined(CONFIG_BATTERY_SUSTAINER_DEFAULT_UPPER)
+	battery_sustainer_set(CONFIG_BATTERY_SUSTAINER_DEFAULT_LOWER,
+			      CONFIG_BATTERY_SUSTAINER_DEFAULT_UPPER);
+#else
 	battery_sustainer_disable();
+#endif
 }
 DECLARE_HOOK(HOOK_INIT, charger_init, HOOK_PRIO_DEFAULT);
 
