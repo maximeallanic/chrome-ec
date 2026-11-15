@@ -118,6 +118,15 @@ int led_set_brightness(enum ec_led_id led_id, const uint8_t *brightness)
 			power_level_manual = LED_POLICY_LEVEL_MAX;
 		else
 			power_level_manual = 0;
+		/*
+		 * The LED task outranks the host command task and runs as soon
+		 * as it is woken, before the caller drops the automatic control
+		 * (EC_CMD_LED_CONTROL does it after this function): do it here
+		 * so that the task sees a manual LED, then show the level now
+		 * instead of at the next tick.
+		 */
+		led_auto_control(EC_LED_ID_POWER_LED, 0);
+		task_wake(TASK_ID_LED);
 		break;
 	default:
 		return EC_ERROR_PARAM1;
@@ -169,67 +178,97 @@ static void led_set_battery(void)
 	}
 }
 
+/*
+ * Mode of the chipset state it is in or heading to: HOOK_CHIPSET_RESUME and
+ * _SUSPEND run in POWER_S3S0 and POWER_S0S3, where chipset_in_state() still
+ * answers for neither S0 nor S3, which would dip the LED at every resume and
+ * suspend and delay its fade.
+ */
 static enum led_policy_power_mode power_mode(void)
 {
-	if (chipset_in_state(CHIPSET_STATE_ON))
+	if (chipset_in_or_transitioning_to_state(CHIPSET_STATE_ON))
 		return LED_POLICY_POWER_ON;
-	if (chipset_in_state(CHIPSET_STATE_ANY_SUSPEND))
+	if (chipset_in_or_transitioning_to_state(CHIPSET_STATE_ANY_SUSPEND))
 		return LED_POLICY_POWER_SUSPEND;
 	return LED_POLICY_POWER_OFF;
 }
 
+/* State of the power LED, seeded by led_pwm_init(). */
+static enum led_policy_power_mode power_mode_now = LED_POLICY_POWER_OFF;
+static uint32_t power_mode_start_us;
+static int power_level;
+static uint16_t duty_written;
+static bool duty_is_written;
+
 /*
- * Step the power LED toward its target. Returns true while the level is still
- * moving (a fade, or the breath of suspend): the task then ticks every
- * LED_POLICY_POWER_TICK_MS, otherwise it only wakes for the battery LEDs.
+ * Step the power LED toward its target. Returns how long the LED task may
+ * sleep before the next step, in milliseconds, or 0 when the power LED needs
+ * nothing: LED_POLICY_POWER_TICK_MS while a level is fading,
+ * LED_POLICY_BREATH_TICK_MS while it only breathes in suspend (the EC leaves
+ * deep sleep for each of those wakes).
  */
-static bool led_set_power(uint32_t now_us)
+static uint32_t led_set_power(uint32_t now_us)
 {
-	static enum led_policy_power_mode mode = LED_POLICY_POWER_OFF;
-	static uint32_t mode_start_us;
-	static int level;
-	static uint16_t duty_written;
-	static bool written;
 	enum led_policy_power_mode now = power_mode();
+	bool automatic = led_auto_control_is_enabled(EC_LED_ID_POWER_LED);
 	uint16_t duty;
 	int target;
 
-	if (now != mode) {
-		mode = now;
-		mode_start_us = now_us;
+	if (now != power_mode_now) {
+		power_mode_now = now;
+		power_mode_start_us = now_us;
 	}
 	/*
 	 * Keep the start within one breath of now: the microsecond clock
 	 * wraps every ~71 min, which is not a whole number of breaths.
 	 */
-	mode_start_us += (now_us - mode_start_us) /
-			 (LED_POLICY_BREATH_PERIOD_MS * MSEC) *
-			 (LED_POLICY_BREATH_PERIOD_MS * MSEC);
+	power_mode_start_us += (now_us - power_mode_start_us) /
+			       (LED_POLICY_BREATH_PERIOD_MS * MSEC) *
+			       (LED_POLICY_BREATH_PERIOD_MS * MSEC);
 
-	if (led_auto_control_is_enabled(EC_LED_ID_POWER_LED))
+	if (automatic)
 		target = led_policy_power_target(
-			mode, (now_us - mode_start_us) / MSEC);
+			power_mode_now,
+			(now_us - power_mode_start_us) / MSEC);
 	else
-		target = power_level_manual < 0 ? level : power_level_manual;
+		target = power_level_manual < 0 ? power_level :
+						  power_level_manual;
 
-	level = led_policy_power_step(level, target);
-	duty = led_policy_power_duty(level);
-	if (!written || duty != duty_written) {
+	power_level = led_policy_power_step(power_level, target);
+	duty = led_policy_power_duty(power_level);
+	if (!duty_is_written || duty != duty_written) {
 		pwm_set_raw_duty(PWM_CH_PWR_LED, duty);
 		duty_written = duty;
-		written = true;
+		duty_is_written = true;
 	}
-	return level != target ||
-	       (mode == LED_POLICY_POWER_SUSPEND &&
-		led_auto_control_is_enabled(EC_LED_ID_POWER_LED));
+	if (power_level != target)
+		return LED_POLICY_POWER_TICK_MS;
+	if (automatic && power_mode_now == LED_POLICY_POWER_SUSPEND)
+		return LED_POLICY_BREATH_TICK_MS;
+	return 0;
 }
 
+/*
+ * Start the power LED where it already is. The EC can restart with the AP up
+ * (jump from RO to RW, reboot_ec): coming up dark would fade the LED in
+ * again. pwm_init() has just switched the PWM off, so this runs right after
+ * it to keep that gap short.
+ */
 static void led_pwm_init(void)
 {
-	led_set_power_level(0);
+	power_mode_now = power_mode();
+	power_mode_start_us = get_time().le.lo;
+	power_level = led_policy_power_target(power_mode_now, 0);
+	led_set_power_level(power_level);
 	pwm_enable(PWM_CH_PWR_LED, 1);
 }
-DECLARE_HOOK(HOOK_INIT, led_pwm_init, HOOK_PRIO_DEFAULT);
+DECLARE_HOOK(HOOK_INIT, led_pwm_init, HOOK_PRIO_POST_PWM);
+
+/* The host took the LED back from the manual level: show the state now. */
+void board_led_auto_control(void)
+{
+	task_wake(TASK_ID_LED);
+}
 
 /* A chipset transition starts a fade: wake the task instead of waiting. */
 static void led_chipset_changed(void)
@@ -247,7 +286,7 @@ void led_task(void *u)
 
 	while (1) {
 		uint32_t now = get_time().le.lo;
-		bool moving = led_set_power(now);
+		uint32_t power_wait_ms = led_set_power(now);
 		uint32_t wait;
 
 		if (!time_after(next_battery, now)) {
@@ -256,8 +295,8 @@ void led_task(void *u)
 		}
 
 		wait = next_battery - now;
-		if (moving && wait > LED_POLICY_POWER_TICK_MS * MSEC)
-			wait = LED_POLICY_POWER_TICK_MS * MSEC;
+		if (power_wait_ms && wait > power_wait_ms * MSEC)
+			wait = power_wait_ms * MSEC;
 		task_wait_event(wait);
 	}
 }

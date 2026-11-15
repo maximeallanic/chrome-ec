@@ -107,9 +107,31 @@ led_policy_battery(enum led_pwr_state state, bool ac, int percent,
 #define LED_POLICY_POWER_TICK_MS 50
 /* A fade from off to full (or back) takes LED_POLICY_FADE_MS. */
 #define LED_POLICY_FADE_MS 400
-/* Breathing in suspend: one full cycle, and its peak (~40 % duty). */
+/*
+ * Breathing in suspend: one full cycle, its peak (~40 % duty) and the faint
+ * glow it falls back to instead of going dark (see LED_POLICY_POWER_PWM_HZ).
+ */
 #define LED_POLICY_BREATH_PERIOD_MS 5000
 #define LED_POLICY_BREATH_PEAK 630
+#define LED_POLICY_BREATH_FLOOR 100
+/*
+ * While it only breathes, the LED task wakes the sleeping EC every
+ * LED_POLICY_BREATH_TICK_MS (a fade still ticks every
+ * LED_POLICY_POWER_TICK_MS). Each tick moves the breath by at most ~12 % of
+ * its range, which the eye reads as continuous.
+ */
+#define LED_POLICY_BREATH_TICK_MS 200
+
+/*
+ * PWM frequency of the power LED, which runs from the 32 kHz clock so that it
+ * keeps breathing while the EC sleeps: that clock gives 32768 / HZ duty steps
+ * (the prescaler stays at 1 up to 0xffff steps). 150 Hz leaves 218 steps and
+ * no visible flicker; the 300 Hz used before left 109, of which the lowest 67
+ * levels all rounded to a dark LED and the first lit ones doubled in
+ * brightness from one step to the next.
+ */
+#define LED_POLICY_POWER_PWM_HZ 150
+#define LED_POLICY_POWER_PWM_STEPS (32768 / LED_POLICY_POWER_PWM_HZ)
 
 /* Largest level change in one power tick. */
 #define LED_POLICY_FADE_STEP                                \
@@ -149,7 +171,9 @@ static inline int led_policy_power_target(enum led_policy_power_mode mode,
 					   1000 / half;
 		/* Smoothstep: no sharp turn at either end of the breath. */
 		s = p * p / 1000 * (3000 - 2 * p) / 1000;
-		return s * LED_POLICY_BREATH_PEAK / 1000;
+		return LED_POLICY_BREATH_FLOOR +
+		       s * (LED_POLICY_BREATH_PEAK - LED_POLICY_BREATH_FLOOR) /
+			       1000;
 	default:
 		return 0;
 	}

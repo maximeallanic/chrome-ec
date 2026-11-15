@@ -6,6 +6,7 @@
 #include "common.h"
 #include "compile_time_macros.h"
 #include "hooks.h"
+#include "led_policy.h"
 #include "pwm.h"
 #include "pwm_chip.h"
 
@@ -36,10 +37,10 @@ const struct pwm_t pwm_channels[] = {
 		/*
 		 * The LED is wired active low. DSLEEP runs the PWM from the
 		 * 32 kHz clock so that it keeps breathing while the EC sleeps
-		 * in suspend; 300 Hz leaves ~109 duty steps and no flicker.
+		 * in suspend; see LED_POLICY_POWER_PWM_HZ for the frequency.
 		 */
 		.flags = PWM_CONFIG_ACTIVE_LOW | PWM_CONFIG_DSLEEP,
-		.freq = 300,
+		.freq = LED_POLICY_POWER_PWM_HZ,
 	},
 };
 BUILD_ASSERT(ARRAY_SIZE(pwm_channels) == PWM_CH_COUNT);
