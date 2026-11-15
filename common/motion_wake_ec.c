@@ -9,9 +9,15 @@
  * firmware put it in the S3 (or S0ix) wake mask, and it is cleared by the EC
  * itself when the AP suspends and when it resumes: it is never reported to the
  * OS as a body detection change, and a stale one cannot wake the next sleep.
+ *
+ * Who runs where: the chipset hooks run on the HOOKS task, the samples come
+ * from the MOTIONSENSE task. The detector and its queue belong to the
+ * MOTIONSENSE task alone; a hook only raises a flag that the task consumes
+ * before its next sample.
  */
 
 #include "accelgyro.h"
+#include "atomic.h"
 #include "common.h"
 #include "console.h"
 #include "ec_commands.h"
@@ -22,40 +28,98 @@
 #include "motion_sense.h"
 #include "motion_wake.h"
 #include "tablet_mode.h"
-#include "timer.h"
 #include "util.h"
 
 #define MOTION_WAKE_EVENT EC_HOST_EVENT_MASK(EC_HOST_EVENT_BODY_DETECT_CHANGE)
 
+/* Period assumed when the sensor does not report its rate: the S3 ec_rate. */
+#define MOTION_WAKE_DEFAULT_PERIOD_MS 100
+
+/* Owned by the MOTIONSENSE task. */
 static struct motion_wake_state state;
-static bool suspended;
+static struct motion_wake_queue queue;
+
+/* Written by the HOOKS task (and the console), read by MOTIONSENSE. */
+static volatile bool suspended;
+static atomic_t reset_requested;
 static int enabled = 1;
+
+/*
+ * Called by the sensor driver, on the MOTIONSENSE task and deep inside its
+ * interrupt handler: queue the sample and return, the stack has no room for
+ * more.
+ */
+void motion_wake_sensor_sample(const struct motion_sensor_t *sensor,
+			       const int16_t *xyz)
+{
+	int sample[3] = { xyz[0], xyz[1], xyz[2] };
+
+	if (!suspended || !enabled)
+		return;
+	motion_wake_queue_push(&queue, sample);
+}
+
+/* Time one sample stands for, from the rate the sensor really runs at. */
+static uint32_t sample_period_ms(const struct motion_sensor_t *sensor)
+{
+	int odr_mhz = sensor->drv->get_data_rate(sensor);
+
+	if (odr_mhz <= 0)
+		return MOTION_WAKE_DEFAULT_PERIOD_MS;
+	return 1000000 / odr_mhz;
+}
 
 void motion_wake_sensor_data(const struct motion_sensor_t *sensor)
 {
-	if (!suspended || !enabled)
+	int xyz[3];
+
+	if (atomic_clear(&reset_requested)) {
+		motion_wake_reset(&state);
+		motion_wake_queue_reset(&queue);
+	}
+	if (!IS_ENABLED(CONFIG_ACCEL_FIFO) && suspended && enabled)
+		motion_wake_queue_push(&queue, sensor->xyz);
+	if (!suspended || !enabled) {
+		motion_wake_queue_reset(&queue);
 		return;
-	if (!motion_wake_update(&state, sensor->xyz,
-				sensor->current_range, get_time().val / MSEC,
-				motion_wake_posture_ok(lid_is_open(),
-						       tablet_get_mode(),
-						       motion_lid_get_angle())))
+	}
+	if (queue.lost) {
+		/* Samples are missing: what follows is not a continuation. */
+		queue.lost = false;
+		motion_wake_reset(&state);
+	}
+
+	while (motion_wake_queue_pop(&queue, xyz)) {
+		if (!motion_wake_update(
+			    &state, xyz, sensor->current_range,
+			    sample_period_ms(sensor),
+			    motion_wake_posture_ok(lid_is_open(),
+						   tablet_get_mode(),
+						   motion_lid_get_angle())))
+			continue;
+		/*
+		 * Runs on the MOTIONSENSE task, whose stack is
+		 * VENTI_TASK_STACK_SIZE (928 bytes). No print of our own:
+		 * host_set_events() already logs the event. The samples are
+		 * queued by the driver and consumed here, once it has returned,
+		 * so its FIFO buffer is not on the stack. The worst chain of the
+		 * task stays the one through cprints() from fifo_stage_unit():
+		 * 492 bytes with this feature, as measured on the RW ELF by
+		 * post-install/firmware/ec-stack-depth.py (driver calls through
+		 * pointers are not followed, and motion_wake_sensor_sample() is
+		 * a leaf off the same frame as that chain).
+		 */
+		host_set_single_event(EC_HOST_EVENT_BODY_DETECT_CHANGE);
+		/* The detector disarmed itself: the rest is old news. */
+		motion_wake_queue_reset(&queue);
 		return;
-	/*
-	 * Runs on the MOTIONSENSE task, whose stack is VENTI_TASK_STACK_SIZE
-	 * (928 bytes). No print of our own: host_set_events() already logs the
-	 * event, so this path adds one frame (host_set_events, 32 bytes) to a
-	 * chain the task already has through cprints(). Worst case measured on
-	 * the RW ELF (post-install/firmware/ec-stack-depth.py): 492 bytes for
-	 * motion_sense_task with this feature, 484 without; this path alone is
-	 * about 452.
-	 */
-	host_set_single_event(EC_HOST_EVENT_BODY_DETECT_CHANGE);
+	}
 }
 
 static void motion_wake_suspend(void)
 {
-	motion_wake_reset(&state);
+	/* The task resets the detector: it may be using it right now. */
+	atomic_or(&reset_requested, 1);
 	host_clear_events(MOTION_WAKE_EVENT);
 	suspended = true;
 }

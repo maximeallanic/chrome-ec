@@ -252,6 +252,13 @@
 #undef CONFIG_MOTION_WAKE_HITS
 /* Lid angle (deg) from which the laptop is flipped back (tent, tablet): never wake. */
 #undef CONFIG_MOTION_WAKE_MAX_ANGLE
+/*
+ * Slow pick-up: the gravity vector differs by at least TILT_MG (mg, length of
+ * the difference of the two vectors: about 20 degrees at 1 g is 350) from the
+ * one ~2 s earlier, for TILT_HOLD samples in a row (a knock is over sooner).
+ */
+#undef CONFIG_MOTION_WAKE_TILT_MG
+#undef CONFIG_MOTION_WAKE_TILT_HOLD
 
 /*
  * Use the old standard reference frame for accelerometers. The old
@@ -7385,7 +7392,7 @@
 #endif /* CONFIG_USB_PD_TCPMV1 */
 
 /******************************************************************************/
-/* Check body detection setup */
+/* Check motion wake setup */
 #ifdef CONFIG_MOTION_WAKE
 #ifndef CONFIG_MOTION_WAKE_SENSOR
 #error CONFIG_MOTION_WAKE_SENSOR must be defined to use motion wake
@@ -7408,8 +7415,23 @@
 #ifndef CONFIG_MOTION_WAKE_MAX_ANGLE
 #define CONFIG_MOTION_WAKE_MAX_ANGLE 180
 #endif
+#ifndef CONFIG_MOTION_WAKE_TILT_MG
+#define CONFIG_MOTION_WAKE_TILT_MG 350
+#endif
+#ifndef CONFIG_MOTION_WAKE_TILT_HOLD
+#define CONFIG_MOTION_WAKE_TILT_HOLD 3
+#endif
+#else /* CONFIG_MOTION_WAKE */
+/* Dummy value to be able to use IS_ENABLED(CONFIG_MOTION_WAKE) in C code. */
+#ifdef CONFIG_MOTION_WAKE_SENSOR
+#error "Unexpected motion wake property set"
+#else
+#define CONFIG_MOTION_WAKE_SENSOR 0
+#endif
 #endif /* CONFIG_MOTION_WAKE */
 
+/******************************************************************************/
+/* Check body detection setup */
 #if defined(CONFIG_BODY_DETECTION)
 #ifndef CONFIG_BODY_DETECTION_SENSOR
 #error CONFIG_BODY_DETECTION_SENSOR must be defined to use body detection

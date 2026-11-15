@@ -14,6 +14,8 @@
 #define CONFIG_MOTION_WAKE_HIT_MG 80
 #define CONFIG_MOTION_WAKE_HITS 4
 #define CONFIG_MOTION_WAKE_MAX_ANGLE 180
+#define CONFIG_MOTION_WAKE_TILT_MG 350
+#define CONFIG_MOTION_WAKE_TILT_HOLD 3
 
 #include "../common/motion_wake.c"
 #include "test_util.h"
@@ -38,8 +40,14 @@ static bool feed(int x_mg, int y_mg, int z_mg, bool lid_open)
 		       counts_from_mg(1000 + z_mg) };
 
 	now += STEP_MS;
-	return motion_wake_update(&st, xyz, RANGE_G, now, lid_open);
+	return motion_wake_update(&st, xyz, RANGE_G, STEP_MS, lid_open);
 }
+
+/*
+ * A movement is only over once the gravity vector has been the same for the
+ * ~2 s the tilt test looks back: that much on top of the still period.
+ */
+#define REST_AFTER_MOTION_MS (CONFIG_MOTION_WAKE_STILL_MS + 3000)
 
 /* Quiet samples with a little noise (+-5 mg) for @ms milliseconds. */
 static bool rest(uint32_t ms)
@@ -91,7 +99,7 @@ static int test_fires_only_once(void)
 	/* ... until it has been still again. */
 	TEST_ASSERT(!rest(20000));
 	TEST_ASSERT(!pick_up(8));
-	TEST_ASSERT(!rest(31000));
+	TEST_ASSERT(!rest(REST_AFTER_MOTION_MS));
 	TEST_ASSERT(pick_up(8));
 	return EC_SUCCESS;
 }
@@ -143,23 +151,19 @@ static int test_lid_closed_never_fires(void)
 	return EC_SUCCESS;
 }
 
-static int test_stalled_sensor_is_not_stillness(void)
+static int test_stillness_counts_samples_not_the_clock(void)
 {
-	reset_detector();
-	/* One sample after ten minutes counts for 1 s, not for 10 minutes. */
-	now += 600000;
-	TEST_ASSERT(!feed(0, 0, 0, true));
-	TEST_ASSERT(!pick_up(16));
-	return EC_SUCCESS;
-}
+	int i;
 
-static int test_time_wrap(void)
-{
 	reset_detector();
-	now = UINT32_MAX - 5000;
-	feed(0, 0, 0, true);
-	TEST_ASSERT(!rest(31000)); /* crosses the 32-bit wrap */
-	TEST_ASSERT(pick_up(8));
+	/*
+	 * A sensor that stalls delivers no samples: ten minutes of silence are
+	 * not stillness, and 29 s of samples are not 30 s.
+	 */
+	now += 600000;
+	for (i = 0; i < 29000 / STEP_MS; i++)
+		feed(0, 0, 0, true);
+	TEST_ASSERT(!pick_up(16));
 	return EC_SUCCESS;
 }
 
@@ -169,7 +173,7 @@ static int test_range_scaling(void)
 
 	/* Half of full scale is 0.5 * range g: 2000 mg at 4 g, 1000 mg at 2 g. */
 	motion_wake_reset(&st);
-	motion_wake_update(&st, a, 4, 0, true);
+	motion_wake_update(&st, a, 4, STEP_MS, true);
 	TEST_EQ(delta_mg(&st, b, 4), 2000U, "%u");
 	TEST_EQ(delta_mg(&st, b, 2), 1000U, "%u");
 	return EC_SUCCESS;
@@ -197,7 +201,7 @@ static int test_medium_noise_disarms(void)
 	TEST_ASSERT(!rest(20000));
 	TEST_ASSERT(!pick_up(16));
 	/* A new complete still period arms it again. */
-	TEST_ASSERT(!rest(31000));
+	TEST_ASSERT(!rest(REST_AFTER_MOTION_MS));
 	TEST_ASSERT(pick_up(8));
 	return EC_SUCCESS;
 }
@@ -270,13 +274,204 @@ static int test_tent_never_fires(void)
 
 		now += STEP_MS;
 		fired |= motion_wake_update(
-			&st, xyz, RANGE_G, now,
+			&st, xyz, RANGE_G, STEP_MS,
 			motion_wake_posture_ok(true, false, 270));
 	}
 	TEST_ASSERT(!fired);
 	/* Back to clamshell: the stillness has to be earned again. */
 	TEST_ASSERT(!feed(0, 0, 0, true));
 	TEST_ASSERT(!pick_up(16));
+	return EC_SUCCESS;
+}
+
+
+/* Gravity (1 g) tilted about X by deg10 tenths of a degree: y and z in mg. */
+static void tilt_vector(int deg10, int *y, int *z)
+{
+	static const int sine[] = { 0, 87, 174, 259, 342, 423, 500, 574, 643, 707 };
+	static const int cosine[] = { 1000, 996, 985, 966, 940,
+				      906,  866, 819, 766, 707 };
+	int i = deg10 / 50, f = deg10 % 50;
+
+	*y = sine[i] + (sine[i + 1] - sine[i]) * f / 50;
+	*z = cosine[i] + (cosine[i + 1] - cosine[i]) * f / 50;
+}
+
+static bool feed_tilt(int deg10, bool posture_ok)
+{
+	int y, z, xyz[3];
+
+	tilt_vector(deg10, &y, &z);
+	xyz[0] = 0;
+	xyz[1] = counts_from_mg(y);
+	xyz[2] = counts_from_mg(z);
+	now += STEP_MS;
+	return motion_wake_update(&st, xyz, RANGE_G, STEP_MS, posture_ok);
+}
+
+/* Tilt from @from to @to degrees (x10) in @samples samples; true if it woke. */
+static bool tilt_over(int from, int to, int samples, bool posture_ok)
+{
+	bool fired = false;
+	int i;
+
+	for (i = 1; i <= samples; i++)
+		fired |= feed_tilt(from + (to - from) * i / samples,
+				   posture_ok);
+	return fired;
+}
+
+static int test_slow_tilt_fires(void)
+{
+	reset_detector();
+	TEST_ASSERT(!rest(31000));
+	/* 30 degrees in 2 s: about 25 mg per sample, every one of them quiet. */
+	TEST_ASSERT(tilt_over(0, 300, 25, true));
+	return EC_SUCCESS;
+}
+
+static int test_gentle_pick_up_fires(void)
+{
+	int i;
+	bool fired = false;
+
+	reset_detector();
+	TEST_ASSERT(!rest(31000));
+	/*
+	 * 55 mg per sample: above the quiet level, below the 80 mg of a hit,
+	 * and only ~440 mg over 8 samples, so the shake test never fires.
+	 */
+	for (i = 1; i <= 16 && !fired; i++)
+		fired = feed(0, 55 * i, 0, true);
+	TEST_ASSERT(fired);
+	return EC_SUCCESS;
+}
+
+static int test_slow_drift_does_not_fire(void)
+{
+	reset_detector();
+	TEST_ASSERT(!rest(31000));
+	/* The same 30 degrees over a minute: 0.5 degree per second. */
+	TEST_ASSERT(!tilt_over(0, 300, 750, true));
+	return EC_SUCCESS;
+}
+
+static int test_tilt_needs_stillness_first(void)
+{
+	reset_detector();
+	TEST_ASSERT(!rest(20000));
+	TEST_ASSERT(!tilt_over(0, 300, 25, true));
+	return EC_SUCCESS;
+}
+
+static int test_tilt_knock_does_not_fire(void)
+{
+	reset_detector();
+	rest(31000);
+	/* Two samples 25 degrees away, then back: shorter than the hold. */
+	TEST_ASSERT(!feed_tilt(250, true));
+	TEST_ASSERT(!feed_tilt(250, true));
+	TEST_ASSERT(!feed_tilt(0, true));
+	TEST_ASSERT(!rest(5000));
+	return EC_SUCCESS;
+}
+
+static int test_tilt_in_tent_does_not_fire(void)
+{
+	reset_detector();
+	rest(31000);
+	/* Posture says folded back: even a big tilt does nothing. */
+	TEST_ASSERT(!tilt_over(0, 300, 25, false));
+	/* And the stillness is lost with it. */
+	TEST_ASSERT(!tilt_over(300, 0, 25, true));
+	TEST_ASSERT(!tilt_over(0, 300, 25, true));
+	return EC_SUCCESS;
+}
+
+static int test_slow_rocking_is_not_stillness(void)
+{
+	int i;
+
+	reset_detector();
+	/*
+	 * Rocked 30 degrees back and forth every 4 s: every change is small
+	 * (quiet), yet the laptop is not still.
+	 */
+	for (i = 0; i < 40000 / STEP_MS; i++) {
+		int ph = i % 50;
+
+		/* 0 to 30 degrees and back, 1.2 degree (~20 mg) per sample. */
+		TEST_ASSERT(!feed_tilt((ph < 25 ? ph : 50 - ph) * 12, true));
+	}
+	TEST_ASSERT(!pick_up(16));
+	return EC_SUCCESS;
+}
+
+/* Deliver a pick-up the way the sensor FIFO does: @burst samples at a time. */
+static bool pick_up_in_bursts(int samples, int burst)
+{
+	struct motion_wake_queue q;
+	bool fired = false;
+	int xyz[3], i, n = 0;
+
+	motion_wake_queue_reset(&q);
+	for (i = 0; i < samples; i++) {
+		xyz[0] = counts_from_mg(i % 2 ? 400 : -300);
+		xyz[1] = counts_from_mg(i % 2 ? -250 : 350);
+		xyz[2] = counts_from_mg(1000);
+		motion_wake_queue_push(&q, xyz);
+		if (++n < burst && i != samples - 1)
+			continue;
+		n = 0;
+		while (motion_wake_queue_pop(&q, xyz))
+			fired |= motion_wake_update(&st, xyz, RANGE_G, STEP_MS,
+						    true);
+	}
+	return fired;
+}
+
+static int test_burst_of_samples_all_count(void)
+{
+	int burst;
+
+	/* The same pick-up wakes whether samples come one, two or eight at once. */
+	for (burst = 1; burst <= MOTION_WAKE_QUEUE; burst *= 2) {
+		reset_detector();
+		TEST_ASSERT(!rest(31000));
+		TEST_ASSERT(pick_up_in_bursts(8, burst));
+	}
+	return EC_SUCCESS;
+}
+
+static int test_queue_order_and_overflow(void)
+{
+	struct motion_wake_queue q;
+	int xyz[3], i;
+
+	motion_wake_queue_reset(&q);
+	TEST_ASSERT(!motion_wake_queue_pop(&q, xyz));
+	for (i = 0; i < 3; i++) {
+		xyz[0] = i;
+		xyz[1] = xyz[2] = -i;
+		motion_wake_queue_push(&q, xyz);
+	}
+	TEST_ASSERT(!q.lost);
+	for (i = 0; i < 3; i++) {
+		TEST_ASSERT(motion_wake_queue_pop(&q, xyz));
+		TEST_EQ(xyz[0], i, "%d");
+		TEST_EQ(xyz[2], -i, "%d");
+	}
+	TEST_ASSERT(!motion_wake_queue_pop(&q, xyz));
+
+	/* Four more than it holds: the oldest four go, and it says so. */
+	for (i = 0; i < MOTION_WAKE_QUEUE + 4; i++) {
+		xyz[0] = xyz[1] = xyz[2] = i;
+		motion_wake_queue_push(&q, xyz);
+	}
+	TEST_ASSERT(q.lost);
+	TEST_EQ(q.count, MOTION_WAKE_QUEUE, "%d");
+	TEST_ASSERT(motion_wake_queue_pop(&q, xyz));
+	TEST_EQ(xyz[0], 4, "%d");
 	return EC_SUCCESS;
 }
 
@@ -288,8 +483,7 @@ void run_test(int argc, const char **argv)
 	RUN_TEST(test_noise_does_not_fire);
 	RUN_TEST(test_single_knock_does_not_fire);
 	RUN_TEST(test_lid_closed_never_fires);
-	RUN_TEST(test_stalled_sensor_is_not_stillness);
-	RUN_TEST(test_time_wrap);
+	RUN_TEST(test_stillness_counts_samples_not_the_clock);
 	RUN_TEST(test_range_scaling);
 	RUN_TEST(test_medium_noise_disarms);
 	RUN_TEST(test_continuous_vibration_never_fires);
@@ -297,5 +491,14 @@ void run_test(int argc, const char **argv)
 	RUN_TEST(test_wake_packet_still_fires_after_weak_start);
 	RUN_TEST(test_posture);
 	RUN_TEST(test_tent_never_fires);
+	RUN_TEST(test_slow_tilt_fires);
+	RUN_TEST(test_gentle_pick_up_fires);
+	RUN_TEST(test_slow_drift_does_not_fire);
+	RUN_TEST(test_tilt_needs_stillness_first);
+	RUN_TEST(test_tilt_knock_does_not_fire);
+	RUN_TEST(test_tilt_in_tent_does_not_fire);
+	RUN_TEST(test_slow_rocking_is_not_stillness);
+	RUN_TEST(test_burst_of_samples_all_count);
+	RUN_TEST(test_queue_order_and_overflow);
 	test_print_result();
 }

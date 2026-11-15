@@ -9,6 +9,7 @@
 #include "math_util.h"
 #include "mkbp_event.h"
 #include "motion_sense_fifo.h"
+#include "motion_wake.h"
 #include "online_calibration.h"
 #include "stdbool.h"
 #include "tablet_mode.h"
@@ -449,6 +450,11 @@ void motion_sense_fifo_stage_data(struct ec_response_motion_sensor_data *data,
 				  int valid_data, uint32_t time)
 {
 	int id = data->sensor_num;
+
+	/* Every sample of a burst, not only the last one left in ->xyz. */
+	if (IS_ENABLED(CONFIG_MOTION_WAKE) && sensor && valid_data == 3 &&
+	    id == CONFIG_MOTION_WAKE_SENSOR)
+		motion_wake_sensor_sample(sensor, data->data);
 
 	if (IS_ENABLED(CONFIG_SENSOR_TIGHT_TIMESTAMPS)) {
 		/* First entry, save the time for spreading later. */
