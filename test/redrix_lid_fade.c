@@ -78,6 +78,51 @@ static int test_window(void)
 	return EC_SUCCESS;
 }
 
+static int test_rate_hysteresis(void)
+{
+	TEST_ASSERT(lid_fade_fast(false, 59, true, false));
+	TEST_ASSERT(lid_fade_fast(true, 62, true, false));
+	TEST_ASSERT(!lid_fade_fast(true, 66, true, false));
+	TEST_ASSERT(!lid_fade_fast(false, 62, true, false));
+	TEST_ASSERT(lid_fade_fast(true, LID_ANGLE_UNRELIABLE, true, false));
+	TEST_ASSERT(!lid_fade_fast(false, LID_ANGLE_UNRELIABLE, true, false));
+	TEST_ASSERT(!lid_fade_fast(false, 200, true, false));
+	TEST_ASSERT(lid_fade_fast(false, 120, true, true));
+	/* Lid closed: the angle is small but nothing is lit. */
+	TEST_ASSERT(!lid_fade_fast(true, 0, false, false));
+	TEST_ASSERT(!lid_fade_fast(false, 10, false, false));
+	return EC_SUCCESS;
+}
+
+/* An unreliable angle keeps the last factor, then goes back to full. */
+static int test_unreliable_hold(void)
+{
+	struct lid_fade_tracker t = LID_FADE_TRACKER_INIT;
+	bool fade;
+	int at30 = lid_fade_factor(30);
+
+	TEST_EQ(lid_fade_track(&t, 30, 0, &fade), at30, "%d");
+	TEST_ASSERT(!fade);
+	TEST_EQ(lid_fade_track(&t, LID_ANGLE_UNRELIABLE, 500 * MS, &fade),
+		at30, "%d");
+	TEST_ASSERT(!fade);
+	TEST_EQ(lid_fade_track(&t, LID_ANGLE_UNRELIABLE, 1499 * MS, &fade),
+		at30, "%d");
+	TEST_EQ(lid_fade_track(&t, LID_ANGLE_UNRELIABLE, 1500 * MS, &fade),
+		LID_FADE_FACTOR_MAX, "%d");
+	TEST_ASSERT(fade);
+	/* Already full: no new fade. */
+	TEST_EQ(lid_fade_track(&t, LID_ANGLE_UNRELIABLE, 1600 * MS, &fade),
+		LID_FADE_FACTOR_MAX, "%d");
+	TEST_ASSERT(!fade);
+	/* A reliable angle again: followed at once, and the hold restarts. */
+	TEST_EQ(lid_fade_track(&t, 30, 1700 * MS, &fade), at30, "%d");
+	TEST_ASSERT(!fade);
+	TEST_EQ(lid_fade_track(&t, LID_ANGLE_UNRELIABLE, 1800 * MS, &fade),
+		at30, "%d");
+	return EC_SUCCESS;
+}
+
 void run_test(int argc, const char **argv)
 {
 	RUN_TEST(test_factor_bounds);
@@ -85,5 +130,7 @@ void run_test(int argc, const char **argv)
 	RUN_TEST(test_factor_unreliable);
 	RUN_TEST(test_level_scale);
 	RUN_TEST(test_window);
+	RUN_TEST(test_rate_hysteresis);
+	RUN_TEST(test_unreliable_hold);
 	test_print_result();
 }

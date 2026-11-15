@@ -493,6 +493,10 @@ int motion_lid_get_angle(void)
 		return LID_ANGLE_UNRELIABLE;
 }
 
+__overridable void board_lid_fade_angle(int fade_angle)
+{
+}
+
 int motion_lid_get_fade_angle(void)
 {
 	if (lid_angle_is_reliable)
@@ -512,6 +516,8 @@ void motion_lid_calc(void)
 
 	if (IS_ENABLED(CONFIG_LID_ANGLE_UPDATE))
 		lid_angle_update(motion_lid_get_angle());
+
+	board_lid_fade_angle(motion_lid_get_fade_angle());
 }
 
 /*****************************************************************************/

@@ -43,6 +43,12 @@ int motion_lid_get_angle(void);
  */
 int motion_lid_get_fade_angle(void);
 
+/**
+ * Called in the motion sense task after each lid angle calculation, with
+ * motion_lid_get_fade_angle().
+ */
+__override_proto void board_lid_fade_angle(int fade_angle);
+
 enum ec_status host_cmd_motion_lid(struct host_cmd_handler_args *args);
 
 void motion_lid_calc(void);

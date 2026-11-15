@@ -4,7 +4,9 @@
  *
  * Keyboard backlight of Redrix: the PWM driver of common/pwm_kblight.c, with
  * every change of brightness played as a fade (led_policy.h), whoever asks
- * for it: the AP through the host command, resume, suspend, the lid.
+ * for it: the AP through the host command, resume, suspend, the lid. The
+ * lid fade (lid_fade.c) dims that level by the lid angle; its changes are
+ * followed at once, not faded, so that the light keeps up with the lid.
  *
  * Deep sleep (allowed once the AP is suspended or off) stops this PWM's clock
  * wherever the duty is, so the EC stays out of it while a fade runs.
@@ -13,8 +15,10 @@
 #include "chipset.h"
 #include "common.h"
 #include "hooks.h"
+#include "kblight_fade.h"
 #include "keyboard_backlight.h"
 #include "led_policy.h"
+#include "lid_fade.h"
 #include "pwm.h"
 #include "system.h"
 
@@ -26,15 +30,21 @@ static int level;
 static bool enabled;
 /* A tick is scheduled: a new request joins the running fade. */
 static bool ticking;
+/* Lid fade factor of the target, and whether the next tick jumps to it. */
+static int lid_factor = LID_FADE_FACTOR_MAX;
+static bool follow;
+/* The lid fade's S3 window: lit although the AP is suspended. */
+static bool suspended_ok;
 
 static void kblight_fade_tick(void);
 DECLARE_DEFERRED(kblight_fade_tick);
 
 static void kblight_fade_tick(void)
 {
-	int aim = enabled ? target : 0;
+	int aim = enabled ? lid_fade_level(target, lid_factor) : 0;
 
-	level = led_policy_power_step(level, aim);
+	level = follow ? aim : led_policy_power_step(level, aim);
+	follow = false;
 	pwm_set_raw_duty(PWM_CH_KBLIGHT, led_policy_power_duty(level));
 	if (level != aim) {
 		ticking = true;
@@ -46,6 +56,11 @@ static void kblight_fade_tick(void)
 	ticking = false;
 	if (!enabled)
 		pwm_enable(PWM_CH_KBLIGHT, 0);
+	/* Lit in the S3 window: deep sleep would freeze the PWM. */
+	if (enabled && suspended_ok) {
+		disable_sleep(SLEEP_MASK_PWM);
+		return;
+	}
 	enable_sleep(SLEEP_MASK_PWM);
 }
 
@@ -86,8 +101,12 @@ static int kblight_fade_enable(int enable)
 	 * HOOK_CHIPSET_RESUME runs in POWER_S3S0, where chipset_in_state(ON)
 	 * is still false: ask for the state the chipset is in or heading to
 	 * (true in S0 and S3S0, false in S3 and S0S3).
+	 *
+	 * The exception is the lid fade's S3 window (lid opened in S3, until
+	 * the AP is back, at most LID_FADE_S3_WINDOW_MS).
 	 */
-	if (enable && !chipset_in_or_transitioning_to_state(CHIPSET_STATE_ON))
+	if (enable && !suspended_ok &&
+	    !chipset_in_or_transitioning_to_state(CHIPSET_STATE_ON))
 		enable = 0;
 	if (enable && !pwm_get_enabled(PWM_CH_KBLIGHT)) {
 		/* Off until now: fade in from black. */
@@ -98,6 +117,26 @@ static int kblight_fade_enable(int enable)
 	enabled = enable;
 	kblight_fade_kick();
 	return EC_SUCCESS;
+}
+
+void kblight_fade_set_lid_factor(int factor, bool fade)
+{
+	if (factor == lid_factor)
+		return;
+	lid_factor = factor;
+	if (!fade)
+		follow = true;
+	kblight_fade_kick();
+}
+
+void kblight_fade_allow_suspended(bool allow)
+{
+	suspended_ok = allow;
+	/* The window is over without the AP: off, in a fade. */
+	if (!allow && enabled &&
+	    !chipset_in_or_transitioning_to_state(CHIPSET_STATE_ON))
+		enabled = false;
+	kblight_fade_kick();
 }
 
 /* The state asked for, not the PWM's: it stays on during a fade out. */

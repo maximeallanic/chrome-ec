@@ -92,4 +92,62 @@ static inline bool lid_fade_window_step(struct lid_fade_window *w,
 	return w->open;
 }
 
+/*
+ * Whether the motion sensors run fast: lid open, below
+ * LID_FADE_FAST_BELOW_DEG with a hysteresis, or while the S3 window is open.
+ * An unreliable angle keeps the current rate.
+ */
+static inline bool lid_fade_fast(bool was_fast, int angle_deg, bool lid_open,
+				 bool window)
+{
+	if (!lid_open)
+		return false;
+	if (window)
+		return true;
+	if (angle_deg == LID_ANGLE_UNRELIABLE)
+		return was_fast;
+	if (was_fast)
+		return angle_deg < LID_FADE_FAST_BELOW_DEG + LID_FADE_FAST_HYS_DEG;
+	return angle_deg < LID_FADE_FAST_BELOW_DEG;
+}
+
+/*
+ * An unreliable angle (device held on its side, hinge along gravity) keeps
+ * the last factor for this long, then the level goes back to full in a fade.
+ */
+#define LID_FADE_UNRELIABLE_HOLD_MS 1000
+
+struct lid_fade_tracker {
+	int factor;
+	bool held;
+	uint64_t held_since_us;
+};
+
+#define LID_FADE_TRACKER_INIT { .factor = LID_FADE_FACTOR_MAX }
+
+/*
+ * The factor for an angle at now_us; *fade is true when the change should be
+ * played as a fade rather than followed (the end of a hold).
+ */
+static inline int lid_fade_track(struct lid_fade_tracker *t, int angle_deg,
+				 uint64_t now_us, bool *fade)
+{
+	*fade = false;
+	if (angle_deg != LID_ANGLE_UNRELIABLE) {
+		t->held = false;
+		t->factor = lid_fade_factor(angle_deg);
+		return t->factor;
+	}
+	if (!t->held) {
+		t->held = true;
+		t->held_since_us = now_us;
+	}
+	if (now_us - t->held_since_us >= LID_FADE_UNRELIABLE_HOLD_MS * 1000ULL &&
+	    t->factor != LID_FADE_FACTOR_MAX) {
+		*fade = true;
+		t->factor = LID_FADE_FACTOR_MAX;
+	}
+	return t->factor;
+}
+
 #endif /* __CROS_EC_REDRIX_LID_FADE_H */

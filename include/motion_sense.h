@@ -394,6 +394,12 @@ ec_motion_sensor_fill_values(struct ec_response_motion_sensor_data *dst,
 	dst->data[2] = v[2];
 }
 
+/**
+ * Have the motion sense task apply the data rate of a sensor again, after
+ * its config[] changed; any task may ask.
+ */
+void motion_sense_request_odr_change(struct motion_sensor_t *sensor);
+
 #ifdef CONFIG_TEST
 enum sensor_config motion_sense_get_ec_config(void);
 #endif

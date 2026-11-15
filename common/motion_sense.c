@@ -99,6 +99,12 @@ __attribute__((weak)) int sensor_board_is_lid_angle_available(void)
 }
 #endif
 
+void motion_sense_request_odr_change(struct motion_sensor_t *sensor)
+{
+	atomic_or(&odr_event_required, BIT(sensor - motion_sensors));
+	task_set_event(TASK_ID_MOTIONSENSE, TASK_EVENT_MOTION_ODR_CHANGE);
+}
+
 STATIC_IF_NOT(CONFIG_TEST)
 enum sensor_config motion_sense_get_ec_config(void)
 {
