@@ -206,6 +206,15 @@
 /* Fan features */
 #define CONFIG_FANS FAN_CH_COUNT
 #define CONFIG_CUSTOM_FAN_CONTROL
+/*
+ * Do not spin the fans up on every S3 resume, AP start and AP reset: the
+ * default (100 %) commanded 7300 rpm until the first thermal control run, up
+ * to a second later. A 0 rpm target leaves the fan stopped (fan_set_rpm_target()
+ * cuts the duty, fan_smart_control() returns STOPPED at duty 0 and target 0)
+ * and board_override_fan_control() sets the speed at the next HOOK_SECOND.
+ */
+#undef CONFIG_FAN_INIT_SPEED
+#define CONFIG_FAN_INIT_SPEED 0
 #define RPM_DEVIATION 1
 
 /* Charger defines */
