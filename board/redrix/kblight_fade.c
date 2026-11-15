@@ -129,6 +129,13 @@ void kblight_fade_set_lid_factor(int factor, bool fade)
 	if (factor == lid_factor)
 		return;
 	lid_factor = factor;
+	/*
+	 * Off and at rest (lid closed in S3: the angle jitters near the zero):
+	 * only recorded, so that no tick wakes the EC; the next enable fades
+	 * toward the dimmed level.
+	 */
+	if (!enabled && !ticking)
+		return;
 	if (!fade)
 		follow = true;
 	ticking = true;
