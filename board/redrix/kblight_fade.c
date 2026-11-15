@@ -119,6 +119,11 @@ static int kblight_fade_enable(int enable)
 	return EC_SUCCESS;
 }
 
+/*
+ * Called from the motion sense task, which preempts the hook task: a tick
+ * running there may have read the old factor and be about to stop, so the
+ * tick is always scheduled again rather than joined (kblight_fade_kick()).
+ */
 void kblight_fade_set_lid_factor(int factor, bool fade)
 {
 	if (factor == lid_factor)
@@ -126,7 +131,8 @@ void kblight_fade_set_lid_factor(int factor, bool fade)
 	lid_factor = factor;
 	if (!fade)
 		follow = true;
-	kblight_fade_kick();
+	ticking = true;
+	hook_call_deferred(&kblight_fade_tick_data, 0);
 }
 
 void kblight_fade_allow_suspended(bool allow)
