@@ -43,10 +43,7 @@ static bool feed(int x_mg, int y_mg, int z_mg, bool lid_open)
 	return motion_wake_update(&st, xyz, RANGE_G, STEP_MS, lid_open);
 }
 
-/*
- * A movement is only over once the gravity vector has been the same for the
- * ~2 s the tilt test looks back: that much on top of the still period.
- */
+/* A movement is over once the vector held ~2 s (the tilt look-back). */
 #define REST_AFTER_MOTION_MS (CONFIG_MOTION_WAKE_STILL_MS + 3000)
 
 /* Quiet samples with a little noise (+-5 mg) for @ms milliseconds. */
@@ -156,10 +153,7 @@ static int test_stillness_counts_samples_not_the_clock(void)
 	int i;
 
 	reset_detector();
-	/*
-	 * A sensor that stalls delivers no samples: ten minutes of silence are
-	 * not stillness, and 29 s of samples are not 30 s.
-	 */
+	/* No samples, no stillness: 10 minutes of silence, then 29 s of them. */
 	now += 600000;
 	for (i = 0; i < 29000 / STEP_MS; i++)
 		feed(0, 0, 0, true);
@@ -337,10 +331,7 @@ static int test_gentle_pick_up_fires(void)
 
 	reset_detector();
 	TEST_ASSERT(!rest(31000));
-	/*
-	 * 55 mg per sample: above the quiet level, below the 80 mg of a hit,
-	 * and only ~440 mg over 8 samples, so the shake test never fires.
-	 */
+	/* 55 mg per sample: not quiet, no hit, ~440 mg over 8: no shake. */
 	for (i = 1; i <= 16 && !fired; i++)
 		fired = feed(0, 55 * i, 0, true);
 	TEST_ASSERT(fired);
