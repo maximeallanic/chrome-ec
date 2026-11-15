@@ -34,6 +34,15 @@ extern "C" {
  */
 int motion_lid_get_angle(void);
 
+/**
+ * The lid angle of motion_lid_get_angle(), plus the small angles (up to
+ * SMALL_LID_ANGLE_RANGE) it rejects with the lid open in laptop mode. The host
+ * reads this one (MOTIONSENSE_CMD_LID_ANGLE); the tablet mode logic does not.
+ *
+ * @return lid angle in degrees in range [0, 360], or LID_ANGLE_UNRELIABLE
+ */
+int motion_lid_get_fade_angle(void);
+
 enum ec_status host_cmd_motion_lid(struct host_cmd_handler_args *args);
 
 void motion_lid_calc(void);

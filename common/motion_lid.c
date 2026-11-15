@@ -46,6 +46,13 @@ static int lid_angle_deg;
 
 static int lid_angle_is_reliable;
 
+/*
+ * The angle when only the small angle rule (SMALL_LID_ANGLE_RANGE) rejected
+ * it in laptop mode, where a small reading cannot be 360 minus it: the lid
+ * fade wants the last degrees before the lid switch.
+ */
+static int lid_small_angle_deg = LID_ANGLE_UNRELIABLE;
+
 /* Smoothed vectors to increase accurency. */
 static intv3_t smoothed_base, smoothed_lid;
 
@@ -435,6 +442,9 @@ static int calculate_lid_angle(const intv3_t base, const intv3_t lid,
 	 */
 	if (lid_is_open() && (lid_to_base_fp <= SMALL_LID_ANGLE_RANGE)) {
 		reliable = 0;
+		if (!tablet_get_mode())
+			lid_small_angle_deg =
+				FP_TO_INT(lid_to_base_fp + FLOAT_TO_FP(0.5));
 		goto end_calculate_lid_angle;
 	}
 
@@ -483,11 +493,19 @@ int motion_lid_get_angle(void)
 		return LID_ANGLE_UNRELIABLE;
 }
 
+int motion_lid_get_fade_angle(void)
+{
+	if (lid_angle_is_reliable)
+		return lid_angle_deg;
+	return lid_small_angle_deg;
+}
+
 /*
  * Calculate lid angle and massage the results
  */
 void motion_lid_calc(void)
 {
+	lid_small_angle_deg = LID_ANGLE_UNRELIABLE;
 	/* Calculate angle of lid accel. */
 	lid_angle_is_reliable = calculate_lid_angle(
 		accel_base->xyz, accel_lid->xyz, &lid_angle_deg);
@@ -532,7 +550,7 @@ enum ec_status host_cmd_motion_lid(struct host_cmd_handler_args *args)
 
 	case MOTIONSENSE_CMD_LID_ANGLE:
 		if (IS_ENABLED(CONFIG_LID_ANGLE)) {
-			out->lid_angle.value = motion_lid_get_angle();
+			out->lid_angle.value = motion_lid_get_fade_angle();
 			args->response_size = sizeof(out->lid_angle);
 		} else {
 			return EC_RES_INVALID_PARAM;

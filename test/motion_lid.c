@@ -396,11 +396,101 @@ static int test_lid_angle(void)
 	return EC_SUCCESS;
 }
 
+/* Small angles in laptop mode reach the host; tablet mode keeps them out. */
+static int host_lid_angle(void)
+{
+	struct ec_params_motion_sense params = {
+		.cmd = MOTIONSENSE_CMD_LID_ANGLE,
+	};
+	struct ec_response_motion_sense resp;
+
+	TEST_EQ(test_send_host_command(EC_CMD_MOTION_SENSE_CMD, 2, &params,
+				       sizeof(params), &resp, sizeof(resp)),
+		EC_RES_SUCCESS, "%d");
+	return resp.lid_angle.value;
+}
+
+static void set_lid_angle_10(void)
+{
+	struct motion_sensor_t *lid =
+		&motion_sensors[CONFIG_LID_ANGLE_SENSOR_LID];
+
+	lid->xyz[X] = 0;
+	lid->xyz[Y] = ONE_G_MEASURED * 0.1736;
+	lid->xyz[Z] = -1 * ONE_G_MEASURED * 0.9848;
+}
+
+static int test_fade_angle(void)
+{
+	struct motion_sensor_t *base =
+		&motion_sensors[CONFIG_LID_ANGLE_SENSOR_BASE];
+	struct motion_sensor_t *lid =
+		&motion_sensors[CONFIG_LID_ANGLE_SENSOR_LID];
+
+	/* before_test leaves the lid closed and the chipset off: go to S0. */
+	hook_notify(HOOK_CHIPSET_SUSPEND);
+	hook_notify(HOOK_CHIPSET_RESUME);
+	crec_msleep(50);
+	base->xyz[X] = 0;
+	base->xyz[Y] = 0;
+	base->xyz[Z] = ONE_G_MEASURED;
+	set_lid_angle_10();
+	wait_for_valid_sample();
+	/* Lid closed at 10 degrees: reliable, the same for both. */
+	TEST_ASSERT(motion_lid_get_angle() == 10);
+	TEST_ASSERT(motion_lid_get_fade_angle() == 10);
+
+	/* Open at 10 degrees: unreliable for the tablet logic only. */
+	gpio_set_level(GPIO_LID_OPEN, 1);
+	crec_msleep(100);
+	wait_for_valid_sample();
+	TEST_ASSERT(motion_lid_get_angle() == LID_ANGLE_UNRELIABLE);
+	TEST_ASSERT(motion_lid_get_fade_angle() >= 8);
+	TEST_ASSERT(motion_lid_get_fade_angle() <= 12);
+	TEST_ASSERT(host_lid_angle() == motion_lid_get_fade_angle());
+	TEST_ASSERT(!tablet_get_mode());
+
+	/* 90 degrees: both the same. */
+	lid->xyz[X] = 0;
+	lid->xyz[Y] = ONE_G_MEASURED;
+	lid->xyz[Z] = 0;
+	wait_for_valid_sample();
+	TEST_ASSERT(motion_lid_get_angle() == 90);
+	TEST_ASSERT(motion_lid_get_fade_angle() == 90);
+	TEST_ASSERT(host_lid_angle() == 90);
+
+	/* Base along the hinge: unreliable for both. */
+	base->xyz[X] = ONE_G_MEASURED;
+	base->xyz[Y] = 0;
+	base->xyz[Z] = 0;
+	wait_for_valid_sample();
+	TEST_ASSERT(motion_lid_get_fade_angle() == LID_ANGLE_UNRELIABLE);
+	TEST_ASSERT(host_lid_angle() == LID_ANGLE_UNRELIABLE);
+	base->xyz[X] = 0;
+	base->xyz[Y] = 0;
+	base->xyz[Z] = ONE_G_MEASURED;
+
+	/* Into tablet mode (225), then a small reading: 355 or 5, unknown. */
+	lid->xyz[X] = 0;
+	lid->xyz[Y] = -1 * ONE_G_MEASURED * 0.707106;
+	lid->xyz[Z] = ONE_G_MEASURED * 0.707106;
+	wait_for_valid_sample();
+	TEST_ASSERT(tablet_get_mode());
+	set_lid_angle_10();
+	wait_for_valid_sample();
+	TEST_ASSERT(motion_lid_get_angle() == LID_ANGLE_UNRELIABLE);
+	TEST_ASSERT(motion_lid_get_fade_angle() == LID_ANGLE_UNRELIABLE);
+	TEST_ASSERT(host_lid_angle() == LID_ANGLE_UNRELIABLE);
+
+	return EC_SUCCESS;
+}
+
 void run_test(int argc, const char **argv)
 {
 	test_reset();
 
 	RUN_TEST(test_lid_angle);
+	RUN_TEST(test_fade_angle);
 
 	test_print_result();
 }
