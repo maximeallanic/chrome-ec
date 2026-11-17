@@ -144,6 +144,13 @@ void kblight_fade_set_lid_factor(int factor, bool fade)
 
 void kblight_fade_allow_suspended(bool allow)
 {
+	/*
+	 * No change, no tick: with the lid closed in S3 nothing here may touch
+	 * the PWM or wake the EC (lid_fade_resume() and every lid close call
+	 * this with the window already closed).
+	 */
+	if (allow == suspended_ok)
+		return;
 	suspended_ok = allow;
 	/* The window is over without the AP: off, in a fade. */
 	if (!allow && enabled &&

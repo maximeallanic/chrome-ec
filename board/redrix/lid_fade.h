@@ -26,7 +26,12 @@
 /*
  * Black at and below this angle: a few degrees above the lid switch, so that
  * the EC's cut at the switch (backlight_lid.c, kblight_lid_change) is never
- * seen. Measured value: docs/52-fondu-capot.md.
+ * seen.
+ *
+ * PROVISIONAL (3 is a guess): replace it by the Hall measurement of
+ * post-install/lid-fade/measure-lid.py (docs/52-fondu-capot.md) plus a few
+ * degrees of margin. This is the only place in the EC; the Shell has its own
+ * ZERO_DEG in m3e-motion's lid-fade-math.js, which must get the same value.
  */
 #define LID_FADE_ZERO_DEG 3
 /* Factor of the level asked for, 0 .. LID_FADE_FACTOR_MAX. */
