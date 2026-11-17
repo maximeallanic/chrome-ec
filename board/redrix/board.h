@@ -382,8 +382,11 @@
  */
 #define CONFIG_BATTERY_CHECK_CHARGE_TEMP_LIMITS
 
-/* Keyboard features */
-#define CONFIG_KEYBOARD_FACTORY_TEST
+/*
+ * Keyboard features. No CONFIG_KEYBOARD_FACTORY_TEST: the connector test
+ * (EC_CMD_KEYBOARD_FACTORY_TEST) is only run on the ChromeOS factory line, and
+ * the pin table of keyboard.c is compiled out with it.
+ */
 #define CONFIG_KEYBOARD_VIVALDI
 #define CONFIG_KEYBOARD_REFRESH_ROW3
 
