@@ -71,6 +71,18 @@
 /* Keyboard debug commands (8042 state, typematic, scan state, key presses). */
 #undef CONFIG_CMD_KEYBOARD
 
+/*
+ * USB-C dump and test commands (pe, pdcable, tcpci_dump, ppc_dump, mfallow,
+ * typec). The PD state machines, the pd console command and the host
+ * commands do not depend on them.
+ */
+#undef CONFIG_CMD_USB_PD_PE
+#undef CONFIG_CMD_USB_PD_CABLE
+#undef CONFIG_CMD_TCPC_DUMP
+#undef CONFIG_CMD_PPC_DUMP
+#undef CONFIG_CMD_MFALLOW
+#undef CONFIG_CMD_TYPEC
+
 /* Chipset */
 #define CONFIG_CHIPSET_RESUME_INIT_HOOK
 
