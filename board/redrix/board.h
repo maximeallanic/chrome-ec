@@ -68,6 +68,9 @@
  */
 #define CONFIG_DEBUG_ASSERT_BRIEF
 
+/* Keyboard debug commands (8042 state, typematic, scan state, key presses). */
+#undef CONFIG_CMD_KEYBOARD
+
 /* Chipset */
 #define CONFIG_CHIPSET_RESUME_INIT_HOOK
 
