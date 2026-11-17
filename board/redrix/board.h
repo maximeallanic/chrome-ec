@@ -83,6 +83,20 @@
 #undef CONFIG_CMD_MFALLOW
 #undef CONFIG_CMD_TYPEC
 
+/*
+ * Raw access commands: memory read/write and dump, I2C transfers and scan,
+ * flash hash, CBI, shared memory, busy wait. The host commands behind
+ * ectool (I2C_PASSTHRU, VBOOT_HASH, GET/SET_CROS_BOARD_INFO, ...) stay.
+ */
+#undef CONFIG_CMD_MD
+#undef CONFIG_CMD_RW
+#undef CONFIG_CMD_I2C_XFER
+#undef CONFIG_CMD_I2C_SCAN
+#undef CONFIG_CMD_HASH
+#undef CONFIG_CMD_CBI
+#undef CONFIG_CMD_SHMEM
+#undef CONFIG_CMD_WAITMS
+
 /* Chipset */
 #define CONFIG_CHIPSET_RESUME_INIT_HOOK
 
