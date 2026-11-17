@@ -97,6 +97,24 @@
 #undef CONFIG_CMD_SHMEM
 #undef CONFIG_CMD_WAITMS
 
+/*
+ * Sensor, battery, charger and power diagnostics that only print or spoof
+ * (accel*, battfake, battmfgacc, pwr_avg, chgsup, chargen, deviceevent,
+ * hcdebug, powerindebug). The sensor, battery and charge code does not
+ * depend on them.
+ */
+#undef CONFIG_CMD_ACCELS
+#undef CONFIG_CMD_ACCEL_INFO
+#undef CONFIG_CMD_ACCELSPOOF
+#undef CONFIG_CMD_BATTFAKE
+#undef CONFIG_CMD_BATT_MFG_ACCESS
+#undef CONFIG_CMD_PWR_AVG
+#undef CONFIG_CMD_CHARGE_SUPPLIER_INFO
+#undef CONFIG_CMD_CHARGEN
+#undef CONFIG_CMD_DEVICE_EVENT
+#undef CONFIG_CMD_HCDEBUG
+#undef CONFIG_CMD_POWERINDEBUG
+
 /* Chipset */
 #define CONFIG_CHIPSET_RESUME_INIT_HOOK
 
@@ -127,10 +145,6 @@
 
 /* Sensors without hardware FIFO are in forced mode */
 #define CONFIG_ACCEL_FORCE_MODE_MASK (BIT(LID_ACCEL) | BIT(CLEAR_ALS))
-
-/* Sensor console commands */
-#define CONFIG_CMD_ACCELS
-#define CONFIG_CMD_ACCEL_INFO
 
 /* WLC pins */
 #ifdef SECTION_IS_RW
