@@ -55,6 +55,13 @@
 #define CONFIG_BATTERY_SUSTAINER_DEFAULT_LOWER 75
 #define CONFIG_BATTERY_SUSTAINER_DEFAULT_UPPER 80
 
+/*
+ * Image size. The RW section is nearly full and the EC console only has an
+ * output side on this machine (console_log): no UART or CCD cable, so nothing
+ * types a command. Keep the commands, drop the argument and help strings.
+ */
+#undef CONFIG_CONSOLE_CMDHELP
+
 /* Chipset */
 #define CONFIG_CHIPSET_RESUME_INIT_HOOK
 
