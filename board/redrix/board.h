@@ -62,6 +62,12 @@
  */
 #undef CONFIG_CONSOLE_CMDHELP
 
+/*
+ * A failed ASSERT() panics with its file and line (panicinfo, console_log), as
+ * before, without the text of the expression.
+ */
+#define CONFIG_DEBUG_ASSERT_BRIEF
+
 /* Chipset */
 #define CONFIG_CHIPSET_RESUME_INIT_HOOK
 
