@@ -26,7 +26,7 @@
 #define GUARD_MAX_BLOCKS (CONFIG_RW_SIZE / GUARD_BLOCK_BYTES)
 #define GUARD_BLOCKS_PER_SECOND 8
 
-extern const char __image_size;
+extern const void *__image_size;
 
 static struct code_guard_sig sigs[GUARD_MAX_BLOCKS];
 static unsigned int blocks;
