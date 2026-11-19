@@ -16,6 +16,8 @@
 #include "host_command.h"
 #include "hwtimer_chip.h"
 #include "lct_chip.h"
+#include "mpu.h"
+#include "mpu_private.h"
 #include "panic.h"
 #include "registers.h"
 #include "rom_chip.h"
@@ -1318,6 +1320,10 @@ void system_jump_to_booter(void)
 	static uint32_t flash_used;
 	static uint32_t addr_entry;
 
+#ifdef CONFIG_MPU
+	/* The download below overwrites code RAM, which the MPU may hold read only. */
+	mpu_disable();
+#endif
 	/*
 	 * Get memory offset and size for RO/RW regions.
 	 * Both of them need 16-bytes alignment since GDMA burst mode.

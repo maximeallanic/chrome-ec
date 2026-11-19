@@ -16,6 +16,7 @@ board-y+=battery.o
 board-y+=board.o
 board-y+=cbi_ssfc.o
 board-$(CONFIG_REDRIX_EC_JOURNAL)+=code_guard.o
+board-$(CONFIG_REDRIX_CODE_RAM_TRAP)+=code_ram_trap.o
 board-y+=charger.o
 board-y+=fans.o
 board-$(CONFIG_REDRIX_EC_JOURNAL)+=ec_journal.o

@@ -117,6 +117,8 @@
  */
 #ifdef SECTION_IS_RW
 #define CONFIG_REDRIX_EC_JOURNAL
+/* RW image in code RAM read only for the CPU (code_ram_trap.c): diagnosis of the bit flip at 0x1009d0ab */
+#define CONFIG_REDRIX_CODE_RAM_TRAP
 #define CONFIG_PANIC_LOG
 #define CONFIG_PRESERVED_RING_BUF /* the panic log is built on it */
 #define CONFIG_CMD_AP_RESET_LOG

@@ -119,6 +119,10 @@ static void journal_init(void)
 		/* The panic ended the previous boot: word 1 is when, if known. */
 		p[0] = ec_journal_panic_life(&prev, prev_ok, fresh);
 		push(&rings[EC_JOURNAL_RING_RESET], EC_JOURNAL_PANIC, aux, p);
+		/* A store into the read only code RAM: who and where. */
+		if (ec_journal_mpu_fault_payload(p, &aux, pd))
+			push(&rings[EC_JOURNAL_RING_RESET],
+			     EC_JOURNAL_MPU_FAULT, aux, p);
 		pd->flags |= EC_JOURNAL_PANIC_JOURNALED;
 	}
 	beat();

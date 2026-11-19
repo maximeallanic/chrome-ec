@@ -170,6 +170,43 @@ static int test_panic_life(void)
 	return EC_SUCCESS;
 }
 
+static int test_mpu_fault_payload(void)
+{
+	struct panic_data d;
+	uint32_t p[EC_JOURNAL_ENTRY_WORDS - 1];
+	uint8_t aux = 0;
+
+	memset(&d, 0, sizeof(d));
+	d.arch = PANIC_ARCH_CORTEX_M;
+	d.struct_version = 2;
+	d.flags = PANIC_DATA_FLAG_FRAME_VALID;
+	d.cm.cfsr = 0x82; /* DACCVIOL, MMARVALID */
+	d.cm.mfar = 0x1009d0a8;
+	d.cm.hfsr = 0x40000000;
+	d.cm.shcsr = 0x70000;
+	d.cm.frame[CORTEX_PANIC_FRAME_REGISTER_PC] = 0x10091234;
+	d.cm.frame[CORTEX_PANIC_FRAME_REGISTER_LR] = 0x10091001;
+	d.cm.regs[CORTEX_PANIC_REGISTER_IPSR] = 4;
+	d.cm.regs[CORTEX_PANIC_REGISTER_PSP] = 0x200c8aa0;
+	TEST_ASSERT(ec_journal_mpu_fault_payload(p, &aux, &d));
+	TEST_EQ(aux, 4, "%d");
+	TEST_EQ(p[0], 0x1009d0a8u, "%x");
+	TEST_EQ(p[1], 0x10091234u, "%x");
+	TEST_EQ(p[2], 0x10091001u, "%x");
+	TEST_EQ(p[3], 0x82u, "%x");
+	TEST_EQ(p[4], 0x200c8aa0u, "%x");
+	TEST_EQ(p[5], 0x40000000u, "%x");
+	TEST_EQ(p[6], 0x70000u, "%x");
+
+	/* A usage fault (the NOCP of the bit flip) is not a MPU fault. */
+	d.cm.cfsr = 0x00080000;
+	TEST_ASSERT(!ec_journal_mpu_fault_payload(p, &aux, &d));
+	d.cm.cfsr = 0x82;
+	d.arch = 0;
+	TEST_ASSERT(!ec_journal_mpu_fault_payload(p, &aux, &d));
+	return EC_SUCCESS;
+}
+
 void run_test(int argc, const char **argv)
 {
 	RUN_TEST(test_empty_and_corrupt);
@@ -178,5 +215,6 @@ void run_test(int argc, const char **argv)
 	RUN_TEST(test_boot_payload);
 	RUN_TEST(test_panic_payload);
 	RUN_TEST(test_panic_life);
+	RUN_TEST(test_mpu_fault_payload);
 	test_print_result();
 }

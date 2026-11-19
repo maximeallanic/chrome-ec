@@ -64,6 +64,7 @@ enum ec_journal_type {
 	EC_JOURNAL_SUSPEND = 3,
 	EC_JOURNAL_WAKE = 4,
 	EC_JOURNAL_CODE_FLIP = 5,
+	EC_JOURNAL_MPU_FAULT = 6,
 };
 
 /*
@@ -71,6 +72,10 @@ enum ec_journal_type {
  * the word (of the block when it was not one bit), 3 word before, 4 word
  * after, 5 bit | BIT(8) if 0 -> 1 | BIT(9) if exactly one bit (else 0),
  * 6 flips since boot.
+ *
+ * MPU_FAULT (RESET ring, right after the PANIC it belongs to; code_ram_trap.c):
+ * aux IPSR; 1 MMFAR, 2 PC of the frame (the writer), 3 its LR, 4 CFSR,
+ * 5 PSP, 6 HFSR, 7 SHCSR.
  */
 
 /* BOOT aux flags. */
@@ -230,6 +235,30 @@ static inline bool ec_journal_panic_payload(uint32_t *p, uint8_t *aux,
 	p[4] = d->cm.regs[CORTEX_PANIC_REGISTER_PSP];
 	p[5] = d->cm.regs[CORTEX_PANIC_REGISTER_R4];
 	p[6] = d->cm.regs[CORTEX_PANIC_REGISTER_R5];
+	return true;
+}
+
+/*
+ * Payload of the MPU_FAULT entry: only for a panic with a memory management
+ * fault status (CFSR bits 0..7), the one a store into the read only code RAM
+ * gives. False otherwise, nothing is written.
+ */
+static inline bool ec_journal_mpu_fault_payload(uint32_t *p, uint8_t *aux,
+						const struct panic_data *d)
+{
+	bool frame = d->flags & PANIC_DATA_FLAG_FRAME_VALID;
+
+	if (d->arch != PANIC_ARCH_CORTEX_M || d->struct_version < 2 ||
+	    !(d->cm.cfsr & 0xff))
+		return false;
+	*aux = d->cm.regs[CORTEX_PANIC_REGISTER_IPSR] & 0xff;
+	p[0] = d->cm.mfar;
+	p[1] = frame ? d->cm.frame[CORTEX_PANIC_FRAME_REGISTER_PC] : 0;
+	p[2] = frame ? d->cm.frame[CORTEX_PANIC_FRAME_REGISTER_LR] : 0;
+	p[3] = d->cm.cfsr;
+	p[4] = d->cm.regs[CORTEX_PANIC_REGISTER_PSP];
+	p[5] = d->cm.hfsr;
+	p[6] = d->cm.shcsr;
 	return true;
 }
 

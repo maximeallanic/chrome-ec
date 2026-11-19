@@ -7,6 +7,7 @@
  */
 
 #include "../board/redrix/code_guard.h"
+#include "../board/redrix/code_ram_trap.h"
 #include "test_util.h"
 #include "util.h"
 
@@ -109,10 +110,40 @@ static int test_no_change_and_larger_corruptions(void)
 	return EC_SUCCESS;
 }
 
+static int test_trap_covers_the_image(void)
+{
+	uint8_t srd = 0;
+	uint32_t size;
+
+	/* The 27899 image: 0x3d580 bytes, tail 0x5580 -> 6 subregions of 4 KiB. */
+	TEST_ASSERT(code_trap_b_srd(0x3d580, &srd));
+	TEST_EQ(srd, 0xc0, "%x");
+	/* Every size up to 256 KiB: the enabled subregions reach the end. */
+	for (size = 1; size <= 0x40000; size += 0x37) {
+		TEST_ASSERT(code_trap_b_srd(size, &srd));
+		if (size > CODE_TRAP_B_OFFSET) {
+			unsigned int n = 0;
+
+			while (!(srd >> n & 1) && n < 8)
+				n++;
+			TEST_ASSERT(CODE_TRAP_B_OFFSET + n * CODE_TRAP_B_SUB >=
+				    size);
+			TEST_ASSERT(n < 8 ||
+				    CODE_TRAP_B_OFFSET + 8 * CODE_TRAP_B_SUB >=
+					    size);
+		} else {
+			TEST_EQ(srd, 0xff, "%x");
+		}
+	}
+	TEST_ASSERT(!code_trap_b_srd(0x38000 + 0x8001, &srd));
+	return EC_SUCCESS;
+}
+
 void run_test(int argc, const char **argv)
 {
 	RUN_TEST(test_every_single_bit_is_located);
 	RUN_TEST(test_the_observed_flip);
 	RUN_TEST(test_no_change_and_larger_corruptions);
+	RUN_TEST(test_trap_covers_the_image);
 	test_print_result();
 }
