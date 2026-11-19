@@ -108,6 +108,19 @@
 #define CONFIG_MOTION_WAKE_SENSOR BASE_ACCEL
 #endif
 
+/*
+ * EC journal (board/redrix/ec_journal.c, docs/54 item 5), RW only: the noinit end
+ * of RAM it lives in may not be used by RO. CONFIG_PANIC_LOG keeps the console
+ * tail of a panic, CONFIG_CMD_AP_RESET_LOG the AP's recent resets, both
+ * returned by upstream host commands. CONFIG_PRESERVE_LOGS is not set: it
+ * links its data at the base of RAM, where the stock RO's bss is wiped.
+ */
+#ifdef SECTION_IS_RW
+#define CONFIG_REDRIX_EC_JOURNAL
+#define CONFIG_PANIC_LOG
+#define CONFIG_CMD_AP_RESET_LOG
+#endif
+
 /* USB Type A Features */
 #define USB_PORT_COUNT 1
 #define CONFIG_USB_PORT_POWER_DUMB

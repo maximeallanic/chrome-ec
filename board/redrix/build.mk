@@ -17,6 +17,7 @@ board-y+=board.o
 board-y+=cbi_ssfc.o
 board-y+=charger.o
 board-y+=fans.o
+board-$(CONFIG_REDRIX_EC_JOURNAL)+=ec_journal.o
 board-y+=fw_config.o
 board-y+=i2c.o
 board-y+=kblight_fade.o
