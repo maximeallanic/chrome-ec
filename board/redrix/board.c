@@ -93,6 +93,17 @@ static void board_chipset_suspend(void)
 }
 DECLARE_HOOK(HOOK_CHIPSET_SUSPEND, board_chipset_suspend, HOOK_PRIO_DEFAULT);
 
+/*
+ * Opening the lid powers the machine on from S5 and G3: common/power_button_x86.c
+ * pulses the power button on a HOOK_LID_CHANGE to "open" while the chipset is
+ * off, and after a hibernation (the lid is a PSL wake input in gpio.inc) the
+ * reset itself powers the AP on (PWRBTN_STATE_INIT_ON). Nothing to configure;
+ * this keeps the pieces from being dropped by accident.
+ */
+BUILD_ASSERT(IS_ENABLED(CONFIG_LID_SWITCH) &&
+	     IS_ENABLED(CONFIG_POWER_BUTTON_X86) &&
+	     IS_ENABLED(CONFIG_HIBERNATE_PSL));
+
 enum battery_present battery_hw_present(void)
 {
 	/* The GPIO is low when the battery is physically present */
