@@ -108,7 +108,8 @@ static void journal_init(void)
 	/* A panic is journaled once, whatever reads it afterwards. */
 	if (pd && !(pd->flags & EC_JOURNAL_PANIC_JOURNALED) &&
 	    ec_journal_panic_payload(p, &aux, pd)) {
-		p[0] = (uint32_t)(get_time().val / MSEC);
+		/* The panic ended the previous boot: word 1 is when. */
+		p[0] = prev_ok ? prev.alive_ms : 0;
 		push(&rings[EC_JOURNAL_RING_RESET], EC_JOURNAL_PANIC, aux, p);
 		pd->flags |= EC_JOURNAL_PANIC_JOURNALED;
 	}
@@ -126,6 +127,7 @@ static void note_power(enum ec_journal_type type)
 	p[0] = (uint32_t)(get_time().val / MSEC);
 	p[1] = (uint32_t)ev;
 	p[2] = (uint32_t)(ev >> 32);
+	p[3] = boot_count;
 	mutex_lock(&journal_mutex);
 	push(&rings[EC_JOURNAL_RING_WAKE], type, state_bits(), p);
 	mutex_unlock(&journal_mutex);

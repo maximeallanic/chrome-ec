@@ -49,9 +49,12 @@ enum ec_journal_ring_id {
  *   BOOT     aux flags; 1 uptime (0), 2 EC_RESET_FLAG_* of this boot, 3 how
  *            long the previous boot lived (ms), 4 boot count, 5 state of the
  *            previous boot's last heartbeat (see below), 6 image copy
- *   PANIC    aux IPSR; 1 uptime, 2 PC of the frame, 3 its LR, 4 CFSR, 5 PSP,
- *            6 R4, 7 R5 (R4 and R5 hold the reason of a software watchdog)
- *   SUSPEND  aux state flags; 1 uptime, 2 host events (low), 3 (high)
+ *   PANIC    aux IPSR; 1 how long the boot that panicked lived (ms, from its
+ *            last heartbeat), 2 PC of the frame, 3 its LR, 4 CFSR, 5 PSP,
+ *            6 R4, 7 R5 (R4 and R5 hold the reason of a software watchdog).
+ *            Written by the boot that finds it, right after that boot's BOOT.
+ *   SUSPEND  aux state flags; 1 uptime, 2 host events (low), 3 (high),
+ *            4 boot count
  *   WAKE     the same as SUSPEND, read when the AP resumes
  */
 enum ec_journal_type {
