@@ -4039,6 +4039,14 @@
 #undef CONFIG_KBLIGHT_HOOK_INIT
 
 /*
+ * Hold the keyboard backlight dark from the AP power-on (off to S0, not a wake
+ * from S3) until the host sets a level, for at most this many milliseconds:
+ * the firmware sets it when its boot logo is on the screen, so that the screen
+ * and the keyboard come on together (include/kblight_boot_hold.h).
+ */
+#undef CONFIG_KBLIGHT_BOOT_HOLD_MS
+
+/*
  * RGB Keyboard
  */
 #undef CONFIG_RGB_KEYBOARD

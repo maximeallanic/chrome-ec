@@ -201,6 +201,12 @@
  * cold boot.
  */
 #define CONFIG_KBLIGHT_HOOK_INIT
+/*
+ * From a cold boot the keyboard stays dark until the firmware sets its level
+ * as its boot logo comes on (the screen fades in at that moment); a boot that
+ * never gets there lights it at the level the OS left after this long.
+ */
+#define CONFIG_KBLIGHT_BOOT_HOLD_MS 10000
 
 /*
  * PROCHOT also comes from the charger: while a USB-PD contract switches to

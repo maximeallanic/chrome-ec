@@ -10,6 +10,7 @@
 #include "hooks.h"
 #include "host_command.h"
 #include "keyboard_backlight.h"
+#include "kblight_boot_hold.h"
 #include "lid_switch.h"
 #include "rgb_keyboard.h"
 #include "timer.h"
@@ -21,6 +22,16 @@
 static struct kblight_conf kblight;
 static int current_percent;
 static uint8_t current_enable;
+/*
+ * The AP was powered from off and the firmware has not said yet that its
+ * boot logo is on the screen: the EC does not light the keyboard on its own
+ * (CONFIG_KBLIGHT_BOOT_HOLD_MS, kblight_boot_hold.h).
+ */
+#ifdef CONFIG_KBLIGHT_BOOT_HOLD_MS
+static bool boot_hold;
+#else
+#define boot_hold false
+#endif
 
 __overridable void board_kblight_init(void)
 {
@@ -53,6 +64,16 @@ int kblight_set(int percent)
 	if (percent < 0 || 100 < percent)
 		return EC_ERROR_INVAL;
 	current_percent = percent;
+#ifdef CONFIG_KBLIGHT_BOOT_HOLD_MS
+	/*
+	 * Only the host (the firmware's logo, the OS) and the console get
+	 * here during the hold: the resume and lid hooks stand aside.
+	 */
+	if (boot_hold) {
+		boot_hold = false;
+		CPRINTS("kblight: hold released by a request, %d%%", percent);
+	}
+#endif
 	/* Need to defer i2c in case it's called from an interrupt handler. */
 	hook_call_deferred(&kblight_set_deferred_data, 0);
 	return EC_SUCCESS;
@@ -136,20 +157,52 @@ static void kblight_suspend(void)
 }
 DECLARE_HOOK(HOOK_CHIPSET_SUSPEND, kblight_suspend, HOOK_PRIO_DEFAULT);
 
-static void kblight_resume(void)
+static void kblight_light(void)
 {
-	if (lid_is_open() && current_percent) {
+	if (kblight_boot_hold_may_light(boot_hold, lid_is_open(),
+					current_percent)) {
 		kblight_enable(1);
 		kblight_set(current_percent);
 	}
 }
+
+static void kblight_resume(void)
+{
+	kblight_light();
+}
 DECLARE_HOOK(HOOK_CHIPSET_RESUME, kblight_resume, HOOK_PRIO_DEFAULT);
+
+#ifdef CONFIG_KBLIGHT_BOOT_HOLD_MS
+static void kblight_boot_hold_expire(void);
+DECLARE_DEFERRED(kblight_boot_hold_expire);
+
+/* Start-up is S5 to S3: a wake from S3 does not come through here. */
+static void kblight_boot_hold_start(void)
+{
+	boot_hold = true;
+	hook_call_deferred(&kblight_boot_hold_expire_data,
+			   CONFIG_KBLIGHT_BOOT_HOLD_MS * MSEC);
+}
+DECLARE_HOOK(HOOK_CHIPSET_STARTUP, kblight_boot_hold_start, HOOK_PRIO_FIRST);
+
+/* The firmware never got to its logo: light at the level the host left. */
+static void kblight_boot_hold_expire(void)
+{
+	if (!boot_hold)
+		return;
+	boot_hold = false;
+	CPRINTS("kblight: hold expired");
+	if (chipset_in_state(CHIPSET_STATE_ON))
+		kblight_light();
+}
+#endif /* CONFIG_KBLIGHT_BOOT_HOLD_MS */
 #endif /* CONFIG_AP_POWER_CONTROL */
 
 #ifdef CONFIG_LID_SWITCH
 static void kblight_lid_change(void)
 {
-	kblight_enable(lid_is_open() && current_percent);
+	kblight_enable(kblight_boot_hold_may_light(boot_hold, lid_is_open(),
+						   current_percent));
 }
 DECLARE_HOOK(HOOK_LID_CHANGE, kblight_lid_change, HOOK_PRIO_DEFAULT);
 #endif
