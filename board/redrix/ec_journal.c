@@ -61,6 +61,14 @@ static void push(const struct ring *r, enum ec_journal_type type, uint8_t aux,
 	ec_journal_push(HDR(r), WORDS(r), r->entries, type, aux, payload);
 }
 
+void ec_journal_note(enum ec_journal_type type, uint8_t aux,
+		     const uint32_t *payload)
+{
+	mutex_lock(&journal_mutex);
+	push(&rings[EC_JOURNAL_RING_RESET], type, aux, payload);
+	mutex_unlock(&journal_mutex);
+}
+
 static uint32_t state_bits(void)
 {
 	return (chipset_in_state(CHIPSET_STATE_ON) ? EC_JOURNAL_STATE_AP_ON :

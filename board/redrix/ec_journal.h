@@ -63,7 +63,15 @@ enum ec_journal_type {
 	EC_JOURNAL_PANIC = 2,
 	EC_JOURNAL_SUSPEND = 3,
 	EC_JOURNAL_WAKE = 4,
+	EC_JOURNAL_CODE_FLIP = 5,
 };
+
+/*
+ * CODE_FLIP (RESET ring, code_guard.c): aux 0; 1 uptime (ms), 2 address of
+ * the word (of the block when it was not one bit), 3 word before, 4 word
+ * after, 5 bit | BIT(8) if 0 -> 1 | BIT(9) if exactly one bit (else 0),
+ * 6 flips since boot.
+ */
 
 /* BOOT aux flags. */
 #define EC_JOURNAL_BOOT_NEW_JOURNAL BIT(0) /* rings were empty or invalid */
@@ -233,6 +241,10 @@ ec_journal_panic_life(const struct ec_journal_heartbeat *prev, bool prev_ok,
 	return prev_ok && !new_journal ? prev->alive_ms :
 					 EC_JOURNAL_LIFE_UNKNOWN;
 }
+
+/* Append an entry to the reset ring from outside the journal. */
+void ec_journal_note(enum ec_journal_type type, uint8_t aux,
+		     const uint32_t *payload);
 
 /* Parameters and response of EC_CMD_REDRIX_JOURNAL. */
 /* DECLARE_PRIVATE_HOST_COMMAND takes the offset from EC_CMD_BOARD_SPECIFIC_BASE. */
