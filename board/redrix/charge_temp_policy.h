@@ -14,7 +14,9 @@
  *    is halved or lower, 10-45 C is the normal zone.
  *  - 40 C: our own margin. The vendor profile stops at 45 C; from 40 C the
  *    charge current is halved so that the pack does not heat itself up to
- *    the stop. Not a vendor figure.
+ *    the stop. Not a vendor figure. PENDING USER CONFIRMATION: this is the
+ *    only place the threshold is defined (CHARGE_TEMP_WARM_FROM_C); the
+ *    hysteresis and the test follow it.
  *  - 2 C of hysteresis around each edge, so that a reading that jitters by
  *    a degree does not switch the current back and forth.
  */

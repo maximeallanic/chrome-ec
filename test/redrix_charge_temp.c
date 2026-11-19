@@ -14,7 +14,7 @@ static int test_normal_zone_untouched(void)
 	bool d = false;
 	int t;
 
-	for (t = 12; t < 40; t++)
+	for (t = CHARGE_TEMP_COOL_BELOW_C + CHARGE_TEMP_HYST_C; t < CHARGE_TEMP_WARM_FROM_C; t++)
 		TEST_EQ(charge_temp_policy_current(3000, t, &d), 3000, "%d");
 	TEST_ASSERT(!d);
 	return EC_SUCCESS;
@@ -24,11 +24,11 @@ static int test_warm_and_cool_halve(void)
 {
 	bool d = false;
 
-	TEST_EQ(charge_temp_policy_current(3000, 40, &d), 1500, "%d");
+	TEST_EQ(charge_temp_policy_current(3000, CHARGE_TEMP_WARM_FROM_C, &d), 1500, "%d");
 	d = false;
-	TEST_EQ(charge_temp_policy_current(3000, 44, &d), 1500, "%d");
+	TEST_EQ(charge_temp_policy_current(3000, CHARGE_TEMP_WARM_FROM_C + 4, &d), 1500, "%d");
 	d = false;
-	TEST_EQ(charge_temp_policy_current(3000, 9, &d), 1500, "%d");
+	TEST_EQ(charge_temp_policy_current(3000, CHARGE_TEMP_COOL_BELOW_C - 1, &d), 1500, "%d");
 	d = false;
 	TEST_EQ(charge_temp_policy_current(3000, 0, &d), 1500, "%d");
 	return EC_SUCCESS;
@@ -38,16 +38,16 @@ static int test_hysteresis(void)
 {
 	bool d = false;
 
-	/* Warm: on at 40, held down to 38, released at 37. */
-	TEST_EQ(charge_temp_policy_current(3000, 40, &d), 1500, "%d");
-	TEST_EQ(charge_temp_policy_current(3000, 38, &d), 1500, "%d");
-	TEST_EQ(charge_temp_policy_current(3000, 37, &d), 3000, "%d");
-	TEST_EQ(charge_temp_policy_current(3000, 39, &d), 3000, "%d");
-	/* Cool: on below 10, held up to 11, released at 12. */
-	TEST_EQ(charge_temp_policy_current(3000, 9, &d), 1500, "%d");
-	TEST_EQ(charge_temp_policy_current(3000, 11, &d), 1500, "%d");
-	TEST_EQ(charge_temp_policy_current(3000, 12, &d), 3000, "%d");
-	TEST_EQ(charge_temp_policy_current(3000, 10, &d), 3000, "%d");
+	/* Warm: on at the threshold, held down by the hysteresis, then released. */
+	TEST_EQ(charge_temp_policy_current(3000, CHARGE_TEMP_WARM_FROM_C, &d), 1500, "%d");
+	TEST_EQ(charge_temp_policy_current(3000, CHARGE_TEMP_WARM_FROM_C - CHARGE_TEMP_HYST_C, &d), 1500, "%d");
+	TEST_EQ(charge_temp_policy_current(3000, CHARGE_TEMP_WARM_FROM_C - CHARGE_TEMP_HYST_C - 1, &d), 3000, "%d");
+	TEST_EQ(charge_temp_policy_current(3000, CHARGE_TEMP_WARM_FROM_C - 1, &d), 3000, "%d");
+	/* Cool: on below the threshold, held up by the hysteresis, then released. */
+	TEST_EQ(charge_temp_policy_current(3000, CHARGE_TEMP_COOL_BELOW_C - 1, &d), 1500, "%d");
+	TEST_EQ(charge_temp_policy_current(3000, CHARGE_TEMP_COOL_BELOW_C + CHARGE_TEMP_HYST_C - 1, &d), 1500, "%d");
+	TEST_EQ(charge_temp_policy_current(3000, CHARGE_TEMP_COOL_BELOW_C + CHARGE_TEMP_HYST_C, &d), 3000, "%d");
+	TEST_EQ(charge_temp_policy_current(3000, CHARGE_TEMP_COOL_BELOW_C, &d), 3000, "%d");
 	return EC_SUCCESS;
 }
 
@@ -55,9 +55,9 @@ static int test_no_current_stays_none(void)
 {
 	bool d = true;
 
-	TEST_EQ(charge_temp_policy_current(0, 42, &d), 0, "%d");
+	TEST_EQ(charge_temp_policy_current(0, CHARGE_TEMP_WARM_FROM_C + 2, &d), 0, "%d");
 	TEST_ASSERT(!d);
-	TEST_EQ(charge_temp_policy_current(-1, 42, &d), -1, "%d");
+	TEST_EQ(charge_temp_policy_current(-1, CHARGE_TEMP_WARM_FROM_C + 2, &d), -1, "%d");
 	return EC_SUCCESS;
 }
 
