@@ -10,9 +10,10 @@
 #include "compile_time_macros.h"
 
 /*
- * Battery info for all Redrix battery types. Note that the fields
- * start_charging_min/max and charging_min/max are not used for the charger.
- * The effective temperature limits are given by discharging_min/max_c.
+ * Battery info for all Redrix battery types. The fields start_charging_min/max
+ * and charging_min/max stop the charge outside their window
+ * (CONFIG_BATTERY_CHECK_CHARGE_TEMP_LIMITS); the discharge limits are
+ * discharging_min/max_c.
  *
  * Fuel Gauge (FG) parameters which are used for determining if the battery
  * is connected, the appropriate ship mode (battery cutoff) command, and the

@@ -7,6 +7,7 @@
 #include "button.h"
 #include "charge_ramp.h"
 #include "charge_state.h"
+#include "charge_temp_policy.h"
 #include "charger.h"
 #include "common.h"
 #include "compile_time_macros.h"
@@ -106,6 +107,16 @@ int charger_profile_override(struct charge_state_data *curr)
 		gpio_set_level(GPIO_LRA_DIS_ODL, 0);
 	else
 		gpio_set_level(GPIO_LRA_DIS_ODL, 1);
+
+	/* Halve the charge current when the pack is cool or warm. */
+	if (curr->state == ST_CHARGE &&
+	    !(curr->batt.flags & BATT_FLAG_BAD_TEMPERATURE)) {
+		static bool derated;
+		int temp_c = DECI_KELVIN_TO_CELSIUS(curr->batt.temperature);
+
+		curr->requested_current = charge_temp_policy_current(
+			curr->requested_current, temp_c, &derated);
+	}
 
 	return 0;
 }

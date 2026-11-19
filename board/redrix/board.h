@@ -292,6 +292,12 @@
 #define CONFIG_CHARGER_BQ25710_SENSE_RESISTOR 10
 #define CONFIG_CHARGER_BQ25710_SENSE_RESISTOR_AC 10
 #define CONFIG_CHARGER_PROFILE_OVERRIDE
+/*
+ * Stop charging outside the 0-45 C window of the battery vendor profile
+ * (board/redrix/battery.c); charger_profile_override() halves the current
+ * before the edges (charge_temp_policy.h).
+ */
+#define CONFIG_BATTERY_CHECK_CHARGE_TEMP_LIMITS
 
 /* Keyboard features */
 #define CONFIG_KEYBOARD_FACTORY_TEST
