@@ -215,7 +215,9 @@ static inline bool ec_journal_panic_payload(uint32_t *p, uint8_t *aux,
 }
 
 /* Parameters and response of EC_CMD_REDRIX_JOURNAL. */
-#define EC_CMD_REDRIX_JOURNAL EC_PRIVATE_HOST_COMMAND_VALUE(0x10)
+/* DECLARE_PRIVATE_HOST_COMMAND takes the offset from EC_CMD_BOARD_SPECIFIC_BASE. */
+#define EC_CMD_REDRIX_JOURNAL 0x10
+#define EC_CMD_REDRIX_JOURNAL_VALUE EC_PRIVATE_HOST_COMMAND_VALUE(EC_CMD_REDRIX_JOURNAL)
 #define EC_JOURNAL_VERSION 1
 
 struct ec_params_redrix_journal {

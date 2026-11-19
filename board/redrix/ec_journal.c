@@ -14,6 +14,7 @@
 #include "hooks.h"
 #include "host_command.h"
 #include "lid_switch.h"
+#include "link_defs.h"
 #include "panic.h"
 #include "system.h"
 #include "task.h"
