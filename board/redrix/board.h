@@ -118,6 +118,7 @@
 #ifdef SECTION_IS_RW
 #define CONFIG_REDRIX_EC_JOURNAL
 #define CONFIG_PANIC_LOG
+#define CONFIG_PRESERVED_RING_BUF /* the panic log is built on it */
 #define CONFIG_CMD_AP_RESET_LOG
 #endif
 
