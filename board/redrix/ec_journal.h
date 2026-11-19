@@ -50,7 +50,8 @@ enum ec_journal_ring_id {
  *            long the previous boot lived (ms), 4 boot count, 5 state of the
  *            previous boot's last heartbeat (see below), 6 image copy
  *   PANIC    aux IPSR; 1 how long the boot that panicked lived (ms, from its
- *            last heartbeat), 2 PC of the frame, 3 its LR, 4 CFSR, 5 PSP,
+ *            last heartbeat; EC_JOURNAL_LIFE_UNKNOWN for a panic that predates
+ *            the journal), 2 PC of the frame, 3 its LR, 4 CFSR, 5 PSP,
  *            6 R4, 7 R5 (R4 and R5 hold the reason of a software watchdog).
  *            Written by the boot that finds it, right after that boot's BOOT.
  *   SUSPEND  aux state flags; 1 uptime, 2 host events (low), 3 (high),
@@ -72,6 +73,13 @@ enum ec_journal_type {
 #define EC_JOURNAL_STATE_AP_ON BIT(0) /* S0 */
 #define EC_JOURNAL_STATE_AP_SUSPEND BIT(1) /* S3 */
 #define EC_JOURNAL_STATE_LID_OPEN BIT(2)
+
+/*
+ * PANIC word 1 when the panic cannot be tied to a boot of the journal: the data
+ * was already in RAM when the journal started (new journal) or the previous
+ * heartbeat is gone. Its time is unknown, not "the boot that found it".
+ */
+#define EC_JOURNAL_LIFE_UNKNOWN 0xffffffffu
 
 /* bit 7 of struct panic_data.flags: the panic is already in the journal. */
 #define EC_JOURNAL_PANIC_JOURNALED BIT(7)
@@ -215,6 +223,15 @@ static inline bool ec_journal_panic_payload(uint32_t *p, uint8_t *aux,
 	p[5] = d->cm.regs[CORTEX_PANIC_REGISTER_R4];
 	p[6] = d->cm.regs[CORTEX_PANIC_REGISTER_R5];
 	return true;
+}
+
+/* PANIC word 1: the previous boot's life, or unknown when it cannot be trusted. */
+static inline uint32_t
+ec_journal_panic_life(const struct ec_journal_heartbeat *prev, bool prev_ok,
+		      bool new_journal)
+{
+	return prev_ok && !new_journal ? prev->alive_ms :
+					 EC_JOURNAL_LIFE_UNKNOWN;
 }
 
 /* Parameters and response of EC_CMD_REDRIX_JOURNAL. */

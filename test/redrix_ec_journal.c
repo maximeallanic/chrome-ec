@@ -154,6 +154,22 @@ static int test_panic_payload(void)
 	return EC_SUCCESS;
 }
 
+/* A panic found with a new journal or without a heartbeat belongs to no boot we know. */
+static int test_panic_life(void)
+{
+	struct ec_journal_heartbeat b;
+
+	ec_journal_hb_set(&b, 612000, EC_JOURNAL_STATE_AP_ON, 3);
+	TEST_EQ(ec_journal_panic_life(&b, true, false), 612000u, "%u");
+	TEST_EQ(ec_journal_panic_life(&b, true, true), EC_JOURNAL_LIFE_UNKNOWN,
+		"%u");
+	TEST_EQ(ec_journal_panic_life(&b, false, false),
+		EC_JOURNAL_LIFE_UNKNOWN, "%u");
+	TEST_EQ(ec_journal_panic_life(&b, false, true), EC_JOURNAL_LIFE_UNKNOWN,
+		"%u");
+	return EC_SUCCESS;
+}
+
 void run_test(int argc, const char **argv)
 {
 	RUN_TEST(test_empty_and_corrupt);
@@ -161,5 +177,6 @@ void run_test(int argc, const char **argv)
 	RUN_TEST(test_heartbeat);
 	RUN_TEST(test_boot_payload);
 	RUN_TEST(test_panic_payload);
+	RUN_TEST(test_panic_life);
 	test_print_result();
 }

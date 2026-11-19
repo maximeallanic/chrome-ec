@@ -108,8 +108,8 @@ static void journal_init(void)
 	/* A panic is journaled once, whatever reads it afterwards. */
 	if (pd && !(pd->flags & EC_JOURNAL_PANIC_JOURNALED) &&
 	    ec_journal_panic_payload(p, &aux, pd)) {
-		/* The panic ended the previous boot: word 1 is when. */
-		p[0] = prev_ok ? prev.alive_ms : 0;
+		/* The panic ended the previous boot: word 1 is when, if known. */
+		p[0] = ec_journal_panic_life(&prev, prev_ok, fresh);
 		push(&rings[EC_JOURNAL_RING_RESET], EC_JOURNAL_PANIC, aux, p);
 		pd->flags |= EC_JOURNAL_PANIC_JOURNALED;
 	}
