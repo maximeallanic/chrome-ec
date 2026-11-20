@@ -21,6 +21,7 @@ else
 test-list-host  = aes
 test-list-host += always_memset
 test-list-host += battery_config
+test-list-host += battery_ac_flag
 test-list-host += battery_display_soc
 test-list-host += battery_get_params_smart
 test-list-host += benchmark
@@ -203,6 +204,7 @@ assert_builtin-y=assert_builtin.o
 assert_stdlib-y=assert_stdlib.o
 base32-y=base32.o
 battery_config-y=battery_config.o
+battery_ac_flag-y=battery_ac_flag.o
 battery_display_soc-y=battery_display_soc.o
 battery_get_params_smart-y=battery_get_params_smart.o
 benchmark-y=benchmark.o

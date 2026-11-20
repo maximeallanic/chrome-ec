@@ -6,6 +6,7 @@
  */
 
 #include "battery.h"
+#include "battery_ac_flag.h"
 #include "charge_state.h"
 #include "common.h"
 #include "console.h"
@@ -77,7 +78,9 @@ static void battery_update(enum battery_index i)
 	*memmap_rate = ABS(battery_dynamic[i].actual_current);
 	*memmap_cap = battery_dynamic[i].remaining_capacity;
 	*memmap_lfcc = battery_dynamic[i].full_capacity;
-	*memmap_flags = battery_dynamic[i].flags;
+	/* Never the AC state the charge task saw earlier: battery_ac_flag.h */
+	battery_write_flags(memmap_flags, battery_dynamic[i].flags,
+			    extpower_is_present);
 }
 
 #ifdef CONFIG_HOSTCMD_BATTERY_V2
@@ -335,9 +338,7 @@ void update_dynamic_battery_info(void)
 		&battery_dynamic[BATT_IDX_MAIN];
 
 	curr = charge_get_status();
-	tmp = 0;
-	if (curr->ac)
-		tmp |= EC_BATT_FLAG_AC_PRESENT;
+	tmp = battery_flags_with_ac(0, extpower_is_present());
 
 	if (curr->batt.is_present == BP_YES) {
 		tmp |= EC_BATT_FLAG_BATT_PRESENT;
