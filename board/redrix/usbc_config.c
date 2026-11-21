@@ -3,6 +3,7 @@
  * found in the LICENSE file.
  */
 
+#include "chipset.h"
 #include "common.h"
 #include "compile_time_macros.h"
 #include "console.h"
@@ -315,4 +316,30 @@ void retimer_interrupt(enum gpio_signal signal)
 __override bool board_is_dts_port(int port)
 {
 	return port == USBC_PORT_C0;
+}
+
+/*
+ * Data role swap policy.
+ *
+ * pd_check_data_swap() is asked when the partner sends a DR_Swap; data_role is
+ * OUR current data role. The default policy accepts only when we are already
+ * the UFP, so a partner that asks us to become its device (a phone set to
+ * "USB controlled by: this device") is always rejected while we are the DFP,
+ * which makes USB device mode (gadget) impossible on these ports.
+ *
+ * Accept DFP -> UFP while the AP runs (S0): the PMC routes the xDCI only then,
+ * and without the AP nothing could use the device role. Accepting only makes
+ * the port a device; the AP still has to bind a gadget (configfs) before
+ * anything is exposed to the partner. The EC does not know the lock state of
+ * the session, so it cannot gate on "unlocked". Same shape as the upstream
+ * board overrides (servo_v4p1 gates on a flag, plankton and pdeval always accept).
+ */
+__override int pd_check_data_swap(int port, enum pd_data_role data_role)
+{
+	/* UFP -> DFP: the default policy, always accepted. */
+	if (data_role == PD_ROLE_UFP)
+		return 1;
+
+	/* DFP -> UFP: only while the AP is in S0. */
+	return chipset_in_state(CHIPSET_STATE_ON);
 }
