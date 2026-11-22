@@ -280,6 +280,37 @@ static int test_fades(void)
 	return EC_SUCCESS;
 }
 
+static int test_slow_fade_out(void)
+{
+	const int full = LED_POLICY_SLOW_FADE_MS / LED_POLICY_POWER_TICK_MS;
+	int level, n, last, steps[] = { 1000, 600, 300, 40, 1 };
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(steps); i++) {
+		int step = led_policy_slow_step(steps[i]);
+
+		level = steps[i];
+		n = 0;
+		while (level && n < 1000) {
+			last = level;
+			level = led_policy_power_step_down(level, 0, step);
+			TEST_ASSERT(level < last);
+			n++;
+		}
+		/* Whatever the start, out in LED_POLICY_SLOW_FADE_MS at most. */
+		TEST_ASSERT(n <= full);
+		/* ... and not much sooner (the step is rounded up). */
+		if (steps[i] >= 300)
+			TEST_ASSERT(n >= full * 9 / 10);
+	}
+	/* The slow step only slows a fall: a rise is the quick fade. */
+	TEST_EQ(led_policy_power_step_down(0, LED_POLICY_LEVEL_MAX, 25),
+		LED_POLICY_FADE_STEP, "%d");
+	/* A fall to a level above 0 is limited by the slow step too. */
+	TEST_EQ(led_policy_power_step_down(500, 100, 25), 475, "%d");
+	return EC_SUCCESS;
+}
+
 static int test_duty(void)
 {
 	int l;
@@ -335,6 +366,7 @@ void run_test(int argc, const char **argv)
 	RUN_TEST(test_power_targets);
 	RUN_TEST(test_suspend_is_a_faint_steady_glow);
 	RUN_TEST(test_fades);
+	RUN_TEST(test_slow_fade_out);
 	RUN_TEST(test_duty);
 	RUN_TEST(test_level_from_percent);
 	test_print_result();

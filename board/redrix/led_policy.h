@@ -232,6 +232,32 @@ static inline int led_policy_power_step(int level, int target)
 }
 
 /*
+ * The keyboard backlight going out on its own (idle, or enough light around)
+ * fades slowly, whatever its level: powerd of ChromeOS animates such a change
+ * over kSlowBacklightTransition = 2 s, against kFastBacklightTransition =
+ * 200 ms for the fade in on activity.
+ */
+#define LED_POLICY_SLOW_FADE_MS 2000
+
+/* Level change per power tick that takes @level to 0 in LED_POLICY_SLOW_FADE_MS. */
+static inline int led_policy_slow_step(int level)
+{
+	int step = (level * LED_POLICY_POWER_TICK_MS + LED_POLICY_SLOW_FADE_MS -
+		    1) / LED_POLICY_SLOW_FADE_MS;
+
+	return step < 1 ? 1 : step;
+}
+
+/* Like led_policy_power_step(), going down by @down_step at most. */
+static inline int led_policy_power_step_down(int level, int target,
+					     int down_step)
+{
+	if (target < level - down_step)
+		return level - down_step;
+	return led_policy_power_step(level, target);
+}
+
+/*
  * PWM duty (0-0xffff, as pwm_set_raw_duty() takes it) giving a perceptual
  * @level: lightness goes roughly with the square root of the duty.
  */

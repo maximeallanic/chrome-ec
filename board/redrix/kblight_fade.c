@@ -37,6 +37,8 @@ static bool follow;
 static bool suspended_ok;
 /* The automatic backlight owns the level: the host's is not applied. */
 static bool auto_owner;
+/* Level change per tick of the slow fade out, 0: the usual fade. */
+static int slow_step;
 
 static void kblight_fade_tick(void);
 DECLARE_DEFERRED(kblight_fade_tick);
@@ -45,7 +47,12 @@ static void kblight_fade_tick(void)
 {
 	int aim = enabled ? lid_fade_level(target, lid_factor) : 0;
 
-	level = follow ? aim : led_policy_power_step(level, aim);
+	if (follow)
+		level = aim;
+	else if (slow_step && aim == 0)
+		level = led_policy_power_step_down(level, aim, slow_step);
+	else
+		level = led_policy_power_step(level, aim);
 	follow = false;
 	pwm_set_raw_duty(PWM_CH_KBLIGHT, led_policy_power_duty(level));
 	if (level != aim) {
@@ -56,6 +63,7 @@ static void kblight_fade_tick(void)
 		return;
 	}
 	ticking = false;
+	slow_step = 0;
 	if (!enabled)
 		pwm_enable(PWM_CH_KBLIGHT, 0);
 	/* Lit in the S3 window: deep sleep would freeze the PWM. */
@@ -96,10 +104,23 @@ static int kblight_fade_set(int percent)
 
 void kblight_fade_set_auto(int percent)
 {
+	int next;
+
 	auto_owner = percent >= 0;
 	/* Given back: the level the host asked for last (common/keyboard_backlight.c). */
-	target = led_policy_level_from_percent(auto_owner ? percent :
-							    kblight_get());
+	next = led_policy_level_from_percent(auto_owner ? percent :
+							  kblight_get());
+	/*
+	 * Going out by itself (idle, bright room): over LED_POLICY_SLOW_FADE_MS
+	 * from the level shown now. Fixed when the fall starts: the automatic
+	 * backlight repeats its target every tick. Any other change, a rise
+	 * included (the first key), uses the quick fade.
+	 */
+	if (auto_owner && next == 0 && target != 0 && level > 0)
+		slow_step = led_policy_slow_step(level);
+	else if (next != 0)
+		slow_step = 0;
+	target = next;
 	kblight_fade_kick();
 }
 
