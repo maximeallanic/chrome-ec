@@ -756,6 +756,9 @@ static void charge_manager_get_best_port(int *new_port, int *new_supplier)
 #endif
 
 			candidate_port_power = POWER(available_charge[i][j]);
+			/* A board may prefer a port among equal suppliers. */
+			candidate_port_power += board_charge_port_bonus_uw(
+				j, candidate_port_power);
 
 			/* Select DPS port if provided. */
 			if (IS_ENABLED(CONFIG_USB_PD_DPS) &&
@@ -1374,6 +1377,17 @@ void charge_manager_force_ceil(int port, int ceil)
 		charge_manager_set_ceil(port, CEIL_REQUESTOR_PD, ceil);
 	}
 	CM_MUTEX_UNLOCK(&cm_refresh);
+}
+
+/* No preference between ports of the same priority and power. */
+__overridable int board_charge_port_bonus_uw(int port, int power_uw)
+{
+	return 0;
+}
+
+void charge_manager_request_refresh(void)
+{
+	hook_call_deferred(&charge_manager_refresh_data, 0);
 }
 
 int charge_manager_set_override(int port)

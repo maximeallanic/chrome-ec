@@ -3710,6 +3710,14 @@ void typec_select_src_current_limit_rp(int port, enum tcpc_rp_value rp);
 __override_proto int typec_get_default_current_limit_rp(int port);
 
 /**
+ * Limit (mA at 5 V: 500, 900 or 1500) a board puts on what @port offers to a
+ * device, in the Source_Capabilities of a PD partner and in the Rp of a
+ * non-PD one; 0 (the default) leaves the stack's own offer (1.5 A, 3 A for the
+ * ports that ask for it).
+ */
+__override_proto int board_dpm_source_limit_ma(int port);
+
+/**
  * Called to cache Source Collision Rp
  * A call to typec_update_cc will actually update the hardware to reflect the
  * cache.

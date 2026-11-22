@@ -201,6 +201,17 @@ void charge_manager_force_ceil(int port, int ceil);
 int charge_manager_set_override(int port);
 
 /**
+ * Bonus (uW) a board adds to the power the supplier of @port offers
+ * (@power_uw, mA * mV) in charge_manager_get_best_port(): the port it prefers
+ * wins the comparison between suppliers of the same priority. It never
+ * changes the priority of a supplier. The default is 0.
+ */
+__override_proto int board_charge_port_bonus_uw(int port, int power_uw);
+
+/** Select the charge port again now: a board setting changed. */
+void charge_manager_request_refresh(void);
+
+/**
  * Get the override port.
  *
  * @return	Port number or OVERRIDE_OFF or OVERRIDE_DONT_CHARGE.

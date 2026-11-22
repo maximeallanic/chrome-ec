@@ -974,8 +974,25 @@ void dpm_bist_shared_mode_exit(int port)
  *
  * All ports must be offered our full capability while in BIST shared test mode.
  */
+__overridable int board_dpm_source_limit_ma(int port)
+{
+	return 0;
+}
+
 __overridable int dpm_get_source_pdo(const uint32_t **src_pdo, const int port)
 {
+	int limit_ma = board_dpm_source_limit_ma(port);
+
+	if (limit_ma > 0) {
+		/* The 5 V PDO of the stack with its current replaced. */
+		static uint32_t limited[CONFIG_USB_PD_PORT_MAX_COUNT];
+
+		limited[port] = (pd_src_pdo[0] & ~0x3ffu) |
+				PDO_FIXED_SET_CURRENT(limit_ma);
+		*src_pdo = &limited[port];
+		return 1;
+	}
+
 	/* Max PDO may not exist on boards which don't offer 3 A */
 #if CONFIG_USB_PD_3A_PORTS > 0
 	if (max_current_claimed & BIT(port) || bist_shared_mode_enabled) {
@@ -990,9 +1007,13 @@ __overridable int dpm_get_source_pdo(const uint32_t **src_pdo, const int port)
 
 __overridable int dpm_get_source_current(const int port)
 {
+	int limit_ma = board_dpm_source_limit_ma(port);
+
 	if (pd_get_power_role(port) == PD_ROLE_SINK)
 		return 0;
 
+	if (limit_ma > 0)
+		return limit_ma;
 	if (max_current_claimed & BIT(port) || bist_shared_mode_enabled)
 		return 3000;
 	else if (typec_get_default_current_limit_rp(port) == TYPEC_RP_1A5)
