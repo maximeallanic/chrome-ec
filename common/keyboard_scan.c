@@ -621,6 +621,9 @@ test_mockable_static void key_state_changed(int row, int col, uint8_t state)
 	if (!keyboard_scan_is_enabled())
 		return;
 
+#ifdef CONFIG_REDRIX_AUTO_KBLIGHT
+	redrix_auto_kblight_activity();
+#endif
 	/* No-op for protocols that require full keyboard matrix (e.g. MKBP). */
 	keyboard_state_changed(row, col, !!(state & BIT(row)));
 }

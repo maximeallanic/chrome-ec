@@ -233,4 +233,9 @@ void test_keyboard_scan_debounce_reset(void);
 }
 #endif
 
+#ifdef CONFIG_REDRIX_AUTO_KBLIGHT
+/* A key was pressed or released (board/redrix/auto_kblight.c). */
+void redrix_auto_kblight_activity(void);
+#endif
+
 #endif /* __CROS_EC_KEYBOARD_SCAN_H */

@@ -122,6 +122,11 @@
  * time of unplugging. RW only: charge_state.c is shared with RO.
  */
 #define CONFIG_REDRIX_ADAPTIVE_CHARGE
+/*
+ * Automatic keyboard backlight decided in the EC (board/redrix/auto_kblight.c,
+ * docs/54 item 1). Off until the host enables it.
+ */
+#define CONFIG_REDRIX_AUTO_KBLIGHT
 #define CONFIG_REDRIX_EC_JOURNAL
 /* RW image in code RAM read only for the CPU (code_ram_trap.c): diagnosis of the bit flip at 0x1009d0ab */
 #define CONFIG_REDRIX_CODE_RAM_TRAP

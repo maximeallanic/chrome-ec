@@ -22,4 +22,11 @@ void kblight_fade_set_lid_factor(int factor, bool fade);
  */
 void kblight_fade_allow_suspended(bool allow);
 
+/*
+ * The automatic backlight (auto_kblight.c) sets the level, in percent, and
+ * the level the host asks for is ignored until it gives the backlight back
+ * with a negative value (the last level the host asked for returns).
+ */
+void kblight_fade_set_auto(int percent);
+
 #endif /* __CROS_EC_REDRIX_KBLIGHT_FADE_H */

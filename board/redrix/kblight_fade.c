@@ -35,6 +35,8 @@ static int lid_factor = LID_FADE_FACTOR_MAX;
 static bool follow;
 /* The lid fade's S3 window: lit although the AP is suspended. */
 static bool suspended_ok;
+/* The automatic backlight owns the level: the host's is not applied. */
+static bool auto_owner;
 
 static void kblight_fade_tick(void);
 DECLARE_DEFERRED(kblight_fade_tick);
@@ -85,9 +87,20 @@ static int kblight_fade_init(void)
 
 static int kblight_fade_set(int percent)
 {
+	if (auto_owner)
+		return EC_SUCCESS;
 	target = led_policy_level_from_percent(percent);
 	kblight_fade_kick();
 	return EC_SUCCESS;
+}
+
+void kblight_fade_set_auto(int percent)
+{
+	auto_owner = percent >= 0;
+	/* Given back: the level the host asked for last (common/keyboard_backlight.c). */
+	target = led_policy_level_from_percent(auto_owner ? percent :
+							    kblight_get());
+	kblight_fade_kick();
 }
 
 static int kblight_fade_enable(int enable)
