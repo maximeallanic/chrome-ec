@@ -222,6 +222,125 @@ static int test_floor_never_lowers_a_hot_table(void)
 	return EC_SUCCESS;
 }
 
+/* Ramp a fresh state from 30 degrees C up to @c under @profile; the rpm at @c. */
+static int rpm_after_ramp(uint8_t profile, int fan, bool tablet, int c)
+{
+	struct fan_policy_state st = { 0 };
+	int t;
+
+	st.profile = profile;
+	for (t = 30; t < c; t++)
+		rpm_all(&st, fan, tablet, t);
+	return rpm_all(&st, fan, tablet, c);
+}
+
+/* board/redrix/sensors.c: PROCHOT/HIGH 75 and halt 80 (SOC, DDR). */
+#define HALT_C 80
+
+static int test_profile_temperature_is_monotone_and_bounded(void)
+{
+	int c;
+
+	for (c = -20; c <= 127; c++) {
+		int q = fan_policy_profile_temp(FAN_PROFILE_QUIET, c);
+		int b = fan_policy_profile_temp(FAN_PROFILE_BALANCED, c);
+		int p = fan_policy_profile_temp(FAN_PROFILE_PERFORMANCE, c);
+
+		TEST_EQ(b, c, "%d");
+		TEST_ASSERT(q <= c && c <= p);
+		/* An unknown profile is the table as it is. */
+		TEST_EQ(fan_policy_profile_temp(FAN_PROFILE_COUNT, c), c, "%d");
+		if (c > -20) {
+			TEST_ASSERT(q >= fan_policy_profile_temp(
+						 FAN_PROFILE_QUIET, c - 1));
+			TEST_ASSERT(p > fan_policy_profile_temp(
+						FAN_PROFILE_PERFORMANCE,
+						c - 1));
+		}
+		/* No offset left from 70 degrees C up. */
+		if (c >= FAN_QUIET_UNTIL_C)
+			TEST_EQ(q, c, "%d");
+	}
+	return EC_SUCCESS;
+}
+
+static int test_quiet_never_lets_the_limits_be_reached(void)
+{
+	int tablet, fan, c;
+
+	for (tablet = 0; tablet < 2; tablet++) {
+		for (fan = 0; fan < FAN_POLICY_FANS; fan++) {
+			const struct fan_policy_step *t = table(tablet);
+			int top = t[FAN_POLICY_LEVELS - 1].rpm[fan];
+
+			for (c = 30; c <= 127; c++) {
+				int bal = rpm_after_ramp(FAN_PROFILE_BALANCED,
+							 fan, tablet, c);
+				int q = rpm_after_ramp(FAN_PROFILE_QUIET, fan,
+						       tablet, c);
+				int perf = rpm_after_ramp(
+					FAN_PROFILE_PERFORMANCE, fan, tablet,
+					c);
+
+				/* Quiet <= balanced <= performance, always. */
+				TEST_ASSERT(q <= bal);
+				TEST_ASSERT(bal <= perf);
+				/* The last level 5 degrees C under HIGH, as in balanced. */
+				if (c >= HIGH_C - 5) {
+					TEST_EQ(q, top, "%d");
+					TEST_EQ(bal, top, "%d");
+				}
+			}
+			/* Quiet is the quiet one: strictly slower somewhere. */
+			TEST_ASSERT(rpm_after_ramp(FAN_PROFILE_QUIET, fan,
+						   tablet, 58) <
+				    rpm_after_ramp(FAN_PROFILE_BALANCED, fan,
+						   tablet, 58));
+		}
+	}
+	/* The halt is 5 degrees C past HIGH, with nothing quiet about it. */
+	TEST_ASSERT(HIGH_C - 5 < HALT_C);
+	return EC_SUCCESS;
+}
+
+static int test_profiles_keep_the_blind_sensor_floor(void)
+{
+	int profile, fan, sensor;
+
+	for (profile = 0; profile < FAN_PROFILE_COUNT; profile++) {
+		for (fan = 0; fan < FAN_POLICY_FANS; fan++) {
+			for (sensor = 0; sensor < FAN_POLICY_SENSORS; sensor++) {
+				struct fan_policy_state st = { 0 };
+				int t[FAN_POLICY_SENSORS] = { 40, 40, 40 };
+
+				st.profile = profile;
+				t[sensor] = 0;
+				TEST_ASSERT(fan_policy_rpm(&st, fan, false, t) >=
+					    fan_policy_fault_rpm[fan]);
+				TEST_ASSERT(st.fault);
+			}
+		}
+	}
+	return EC_SUCCESS;
+}
+
+static int test_changing_profile_keeps_the_hysteresis_sane(void)
+{
+	struct fan_policy_state st = { 0 };
+	int balanced, quiet;
+
+	balanced = rpm_all(&st, 0, false, 56);
+	st.profile = FAN_PROFILE_QUIET;
+	quiet = rpm_all(&st, 0, false, 56);
+	/* The level falls with the profile, one step at a time at worst. */
+	TEST_ASSERT(quiet <= balanced);
+	st.profile = FAN_PROFILE_PERFORMANCE;
+	TEST_ASSERT(rpm_all(&st, 0, false, 56) >= balanced);
+	st.profile = FAN_PROFILE_BALANCED;
+	TEST_EQ(rpm_all(&st, 0, false, 30), 0, "%d");
+	return EC_SUCCESS;
+}
+
 void run_test(int argc, const char **argv)
 {
 	RUN_TEST(test_first_step_is_quiet);
@@ -232,5 +351,9 @@ void run_test(int argc, const char **argv)
 	RUN_TEST(test_out_of_range_never_overflows);
 	RUN_TEST(test_blind_sensor_puts_a_floor);
 	RUN_TEST(test_floor_never_lowers_a_hot_table);
+	RUN_TEST(test_profile_temperature_is_monotone_and_bounded);
+	RUN_TEST(test_quiet_never_lets_the_limits_be_reached);
+	RUN_TEST(test_profiles_keep_the_blind_sensor_floor);
+	RUN_TEST(test_changing_profile_keeps_the_hysteresis_sane);
 	test_print_result();
 }

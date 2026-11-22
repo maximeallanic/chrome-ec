@@ -11,6 +11,8 @@
 #include "console.h"
 #include "fan.h"
 #include "fan_policy.h"
+#include "fan_profile.h"
+#include "host_command.h"
 #include "hooks.h"
 #include "tablet_mode.h"
 #include "temp_sensor.h"
@@ -25,9 +27,10 @@ BUILD_ASSERT(FAN_POLICY_SOC == TEMP_SENSOR_2_SOC);
 BUILD_ASSERT(FAN_POLICY_CHARGER == TEMP_SENSOR_3_CHARGER);
 BUILD_ASSERT(FAN_POLICY_FANS == FAN_CH_COUNT);
 
+static struct fan_policy_state state;
+
 void board_override_fan_control(int fan, int *tmp)
 {
-	static struct fan_policy_state state;
 	bool was_blind = state.fault;
 	int rpm;
 
@@ -45,3 +48,28 @@ void board_override_fan_control(int fan, int *tmp)
 	fan_set_rpm_mode(FAN_CH(fan), 1);
 	fan_set_rpm_target(FAN_CH(fan), rpm);
 }
+
+static enum ec_status host_fan_profile(struct host_cmd_handler_args *args)
+{
+	const struct ec_params_redrix_fan_profile *p = args->params;
+	struct ec_response_redrix_fan_profile *r = args->response;
+
+	if (p->op == EC_REDRIX_FAN_PROFILE_SET) {
+		if (p->profile >= FAN_PROFILE_COUNT)
+			return EC_RES_INVALID_PARAM;
+		if (state.profile != p->profile)
+			CPRINTS("fan: profile %d -> %d", state.profile,
+				p->profile);
+		state.profile = p->profile;
+	} else if (p->op != EC_REDRIX_FAN_PROFILE_GET) {
+		return EC_RES_INVALID_PARAM;
+	}
+	r->profile = state.profile;
+	r->level = state.level;
+	r->blind = state.fault;
+	r->reserved = 0;
+	args->response_size = sizeof(*r);
+	return EC_RES_SUCCESS;
+}
+DECLARE_PRIVATE_HOST_COMMAND(EC_CMD_REDRIX_FAN_PROFILE, host_fan_profile,
+			     EC_VER_MASK(0));

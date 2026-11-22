@@ -12,6 +12,16 @@
  * with a quiet first step (3000 rpm); PROCHOT/HIGH is at 75 and the halt at
  * 80. Only the sensors named below drive the table.
  *
+ * Profiles (EC host command 0x3E40, chosen by the session from
+ * power-profiles-daemon) move the temperatures the table reads, never the
+ * table or the limits: QUIET reads up to 4 degrees C lower in the lower
+ * half of the table and no lower at all from 70 degrees C up, so the last
+ * level (7000/7300 rpm) comes on at the same 70 degrees C as in BALANCED, 5
+ * degrees C under PROCHOT/HIGH (75) and 10 under the halt (80, charger and
+ * regulator 80/85); PERFORMANCE reads 4 degrees C higher, so the fans come on
+ * earlier and climb sooner. A profile never touches the floor of a blind
+ * sensor, and PROCHOT still gives the fans 100 % (throttle_ap.c).
+ *
  * A sensor that cannot be trusted (read error, or a reading at either end of
  * its thermistor table: an open thermistor reads 0 degrees, a short 100)
  * puts a floor under the fans: with one blind sensor the other two must not
@@ -81,8 +91,25 @@ static const struct fan_policy_step fan_policy_tablet[FAN_POLICY_LEVELS] = {
 	  .rpm = { 7000, 7300 } },
 };
 
+enum fan_policy_profile {
+	/* The table as it was before profiles: what an EC reset gives. */
+	FAN_PROFILE_BALANCED = 0,
+	FAN_PROFILE_QUIET,
+	FAN_PROFILE_PERFORMANCE,
+	FAN_PROFILE_COUNT
+};
+
+/* QUIET: 4 degrees C lower up to 50, rising back to no offset at 70. */
+#define FAN_QUIET_OFFSET_C 4
+#define FAN_QUIET_FROM_C 50
+#define FAN_QUIET_UNTIL_C 70
+/* PERFORMANCE: the table is read this much higher. */
+#define FAN_PERFORMANCE_OFFSET_C 4
+
 struct fan_policy_state {
 	int level;
+	/* enum fan_policy_profile */
+	uint8_t profile;
 	/* A sensor is not trusted: the floor is in force. */
 	bool fault;
 };
@@ -97,20 +124,42 @@ static inline bool fan_policy_temp_ok(int temp_c)
 }
 
 /**
+ * The temperature the table is read at for @temp_c under @profile. Never
+ * above @temp_c for QUIET and never below it for PERFORMANCE, non-decreasing
+ * in @temp_c, and QUIET is exact from FAN_QUIET_UNTIL_C up.
+ */
+static inline int fan_policy_profile_temp(uint8_t profile, int temp_c)
+{
+	if (profile == FAN_PROFILE_PERFORMANCE)
+		return temp_c + FAN_PERFORMANCE_OFFSET_C;
+	if (profile != FAN_PROFILE_QUIET || temp_c >= FAN_QUIET_UNTIL_C)
+		return temp_c;
+	if (temp_c <= FAN_QUIET_FROM_C)
+		return temp_c - FAN_QUIET_OFFSET_C;
+	/* 46 at 50 degrees C to 70 at 70: 6 degrees C every 5. */
+	return FAN_QUIET_FROM_C - FAN_QUIET_OFFSET_C +
+	       (temp_c - FAN_QUIET_FROM_C) * 6 / 5;
+}
+
+/**
  * Target speed of @fan (0 or 1), from the sensors' temperatures in degrees C
  * (at least FAN_POLICY_SENSORS entries, indexed as above).
  */
 static inline int fan_policy_rpm(struct fan_policy_state *st, int fan,
-				 bool tablet, const int *temp)
+				 bool tablet, const int *raw)
 {
 	const struct fan_policy_step *t =
 		tablet ? fan_policy_tablet : fan_policy_clamshell;
+	int temp[FAN_POLICY_SENSORS];
 	int i, rpm;
 
 	st->fault = false;
-	for (i = 0; i < FAN_POLICY_SENSORS; i++)
-		if (!fan_policy_temp_ok(temp[i]))
+	for (i = 0; i < FAN_POLICY_SENSORS; i++) {
+		/* Trust is judged on the reading, the table reads the profile's. */
+		if (!fan_policy_temp_ok(raw[i]))
 			st->fault = true;
+		temp[i] = fan_policy_profile_temp(st->profile, raw[i]);
+	}
 
 	if (st->level < 0)
 		st->level = 0;
