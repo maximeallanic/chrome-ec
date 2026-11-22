@@ -47,6 +47,23 @@ static unsigned int block_words(unsigned int i)
 	return MIN(left, GUARD_BLOCK_BYTES) / sizeof(uint32_t);
 }
 
+#ifdef CONFIG_CODE_RAM_HOLE
+extern const uint32_t __code_ram_hole_start[];
+extern const uint32_t __code_ram_hole_end[];
+
+/* The words of the hole must still hold the filler the linker put there. */
+static unsigned int hole_damaged_words(void)
+{
+	const uint32_t *w;
+	unsigned int n = 0;
+
+	for (w = __code_ram_hole_start; w < __code_ram_hole_end; w++)
+		if (*w != CONFIG_CODE_RAM_HOLE_FILL)
+			n++;
+	return n;
+}
+#endif
+
 static void code_guard_init(void)
 {
 	uint32_t size = (uint32_t)(uintptr_t)&__image_size;
@@ -56,6 +73,12 @@ static void code_guard_init(void)
 	for (i = 0; i < blocks; i++)
 		code_guard_sign(block_ptr(i), block_words(i), &sigs[i]);
 	CPRINTS_GUARD("%u blocks signed", blocks);
+#ifdef CONFIG_CODE_RAM_HOLE
+	CPRINTS_GUARD("hole %08x-%08x holds the known bad cell %08x, %u words not the filler",
+		      (uint32_t)(uintptr_t)__code_ram_hole_start,
+		      (uint32_t)(uintptr_t)__code_ram_hole_end,
+		      CODE_GUARD_KNOWN_BAD_ADDR, hole_damaged_words());
+#endif
 }
 DECLARE_HOOK(HOOK_INIT, code_guard_init, HOOK_PRIO_LAST);
 
@@ -74,8 +97,11 @@ static void report(unsigned int i, const struct code_guard_sig *now)
 
 	flips++;
 	if (one)
-		CPRINTS_GUARD("FLIP at %08x bit %u %s: %08x -> %08x", addr, bit,
-			      set ? "0->1" : "1->0", before, after);
+		CPRINTS_GUARD("FLIP at %08x bit %u %s: %08x -> %08x%s", addr,
+			      bit, set ? "0->1" : "1->0", before, after,
+			      code_guard_is_known_bad(addr, bit) ?
+				      " (the known bad cell)" :
+				      "");
 	else
 		CPRINTS_GUARD("block %08x changed, not one bit", addr);
 	p[0] = (uint32_t)(get_time().val / MSEC);

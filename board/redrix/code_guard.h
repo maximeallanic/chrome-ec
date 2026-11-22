@@ -26,6 +26,22 @@
 
 #define CODE_GUARD_BLOCK_WORDS 256
 
+/*
+ * The defective cell of the code RAM: bit 26 of the word at this address
+ * (byte 0x1009d0ab bit 2) is seen going 0 -> 1 on every image. Since the
+ * ec-badcell image nothing the EC uses is stored there (CONFIG_CODE_RAM_HOLE,
+ * board.h), so a flip is expected and harmless, and still reported: it is the
+ * way to confirm the hardware hypothesis.
+ */
+#define CODE_GUARD_KNOWN_BAD_ADDR 0x1009d0a8u
+#define CODE_GUARD_KNOWN_BAD_BIT 26u
+
+static inline bool code_guard_is_known_bad(uint32_t addr, unsigned int bit)
+{
+	return addr == CODE_GUARD_KNOWN_BAD_ADDR &&
+	       bit == CODE_GUARD_KNOWN_BAD_BIT;
+}
+
 struct code_guard_sig {
 	uint32_t sum;
 	uint32_t xor;

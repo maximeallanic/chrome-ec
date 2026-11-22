@@ -1520,6 +1520,24 @@
  * This is automatically enabled when both CONFIG_CHIP_INIT_ROM_REGION and
  * CONFIG_MAPPED_STORAGE are enabled.
  */
+/*
+ * Reserve a hole in the RW image in code RAM, at a fixed offset from the start
+ * of the image (CONFIG_CODE_RAM_HOLE_OFFSET), CONFIG_CODE_RAM_HOLE_SIZE bytes
+ * long (80: it is written out word by word in core/cortex-m/ec.lds.S), filled
+ * with CONFIG_CODE_RAM_HOLE_FILL, a word that traps if it is ever executed.
+ * For a board whose code RAM has a defective cell: nothing the EC executes or
+ * reads is then stored on it. The hole is placed by the linker script, after
+ * the functions listed in board/<board>/code_ram_hole_before.inc (a generated
+ * plan, see the board's documentation); a plan that does not fit before the
+ * hole stops the link. Needs one section per function, which the link adds
+ * (-ffunction-sections, Makefile.rules). RW only. The linker script defines
+ * __code_ram_hole_start and __code_ram_hole_end.
+ */
+#undef CONFIG_CODE_RAM_HOLE
+#undef CONFIG_CODE_RAM_HOLE_OFFSET
+#undef CONFIG_CODE_RAM_HOLE_SIZE
+#undef CONFIG_CODE_RAM_HOLE_FILL
+
 #undef CONFIG_CHIP_DATA_IN_INIT_ROM
 
 /*****************************************************************************/

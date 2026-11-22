@@ -77,6 +77,26 @@ static int test_the_observed_flip(void)
 	return EC_SUCCESS;
 }
 
+static int test_the_known_bad_cell(void)
+{
+	/* Offset 0x1d0ab of the image, bit 2 of that byte: bit 26 of the word at 0x1009d0a8. */
+	TEST_EQ(CODE_GUARD_KNOWN_BAD_ADDR - 0x10080000u + 3u, 0x1d0abu, "%x");
+	TEST_ASSERT(code_guard_is_known_bad(0x1009d0a8u, 26));
+	TEST_ASSERT(!code_guard_is_known_bad(0x1009d0a8u, 25));
+	TEST_ASSERT(!code_guard_is_known_bad(0x1009d0acu, 26));
+	TEST_ASSERT(!code_guard_is_known_bad(0x1009d0a4u, 26));
+	/*
+	 * The hole of board.h (offset 0x1d080, 80 bytes, filler 0xa000f7f0):
+	 * the filler keeps the cell at 0, so that a 0 -> 1 flip stays visible,
+	 * and the hole covers the 16-byte row of the cell and two rows on each
+	 * side.
+	 */
+	TEST_ASSERT(!(0xa000f7f0u & BIT(CODE_GUARD_KNOWN_BAD_BIT)));
+	TEST_ASSERT(0x1009d080u <= (CODE_GUARD_KNOWN_BAD_ADDR & ~15u) - 32u);
+	TEST_ASSERT((CODE_GUARD_KNOWN_BAD_ADDR & ~15u) + 48u <= 0x1009d0d0u);
+	return EC_SUCCESS;
+}
+
 static int test_no_change_and_larger_corruptions(void)
 {
 	struct code_guard_sig was, now;
@@ -143,6 +163,7 @@ void run_test(int argc, const char **argv)
 {
 	RUN_TEST(test_every_single_bit_is_located);
 	RUN_TEST(test_the_observed_flip);
+	RUN_TEST(test_the_known_bad_cell);
 	RUN_TEST(test_no_change_and_larger_corruptions);
 	RUN_TEST(test_trap_covers_the_image);
 	test_print_result();

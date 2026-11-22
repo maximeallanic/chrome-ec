@@ -68,7 +68,7 @@ export STATIC_VERSION
 cmd_libec = $(LD) -r $^ -o $@.1.o ${silent_err} && \
 	$(OBJCOPY) --localize-hidden $@.1.o $@.2.o ${silent_err} && \
 	$(AR) scr $@ $@.2.o ${silent_err}
-cmd_lds = $(CPP) -P -C -MMD -MF $@.d -MT $@ $(CPPFLAGS) $< -o $@
+cmd_lds = $(CPP) -P -C -MMD -MF $@.d -MT $@ $(CPPFLAGS) $(if $(CODE_RAM_HOLE_PLANNING),-DCODE_RAM_HOLE_PLANNING=$(EMPTY)) $< -o $@
 cmd_lds_b = $(cmd_lds) -DRW_B_LDS=$(EMPTY)
 # Allow obj_to_bin to be overridden by board or chip specific commands
 cmd_obj_to_bin ?= $(OBJCOPY) --gap-fill=0xff -O binary $^ $(out)/$*.bin.tmp
@@ -95,6 +95,11 @@ cmd_elf = $(COMPILER) $(objs) $(libsharedobjs_elf-y) $(LDFLAGS) \
 	-o $@ -Wl,-T,$< -Wl,-Map,$(patsubst %.elf,%.map,$@)
 ifneq ($(CROSS_COMPILE_CC_NAME),clang)
 cmd_elf+= -flto-partition=one
+# One section per function in the LTO output, so that the linker script can
+# place chosen functions before the hole of CONFIG_CODE_RAM_HOLE.
+ifneq ($(CONFIG_CODE_RAM_HOLE),)
+cmd_elf+= -ffunction-sections
+endif
 endif
 ifneq ($(MEMSIZE_FLAGS),)
 cmd_elf+= $(MEMSIZE_FLAGS) >$@.memsize.txt

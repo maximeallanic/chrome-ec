@@ -130,6 +130,20 @@
 #define CONFIG_REDRIX_EC_JOURNAL
 /* RW image in code RAM read only for the CPU (code_ram_trap.c): diagnosis of the bit flip at 0x1009d0ab */
 #define CONFIG_REDRIX_CODE_RAM_TRAP
+/*
+ * Defective cell of the code RAM (docs/54, section "Case de code RAM defectueuse"): bit 2 of the
+ * byte at 0x1009d0ab (offset 0x1d0ab of the RW image) is seen going from 0 to 1 by itself, on every
+ * image, whatever is stored there. Nothing the EC executes or reads may be stored on it: 80 bytes
+ * (the 16-byte row of the word and two rows on each side, in case the defect is wider than one
+ * cell) are reserved at the offset 0x1d080 (0x1009d080 to 0x1009d0cf) and hold a word that traps if
+ * executed (UDF.W #0 = 0xa000f7f0). Its bit 26 is 0, so a flip of the cell stays visible to
+ * code_guard.c, which keeps signing the hole. build-ec.sh refuses an image where anything else
+ * lies there (post-install/firmware/ec-badcell.py check).
+ */
+#define CONFIG_CODE_RAM_HOLE
+#define CONFIG_CODE_RAM_HOLE_OFFSET 0x1d080
+#define CONFIG_CODE_RAM_HOLE_SIZE 80
+#define CONFIG_CODE_RAM_HOLE_FILL 0xa000f7f0
 #define CONFIG_PANIC_LOG
 #define CONFIG_PRESERVED_RING_BUF /* the panic log is built on it */
 #define CONFIG_CMD_AP_RESET_LOG
