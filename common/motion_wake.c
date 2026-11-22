@@ -131,6 +131,14 @@ bool motion_wake_posture_ok(bool lid_open, bool tablet_mode, int lid_angle)
 bool motion_wake_update(struct motion_wake_state *st, const int *xyz,
 			int range_g, uint32_t step_ms, bool posture_ok)
 {
+	return motion_wake_update_still(st, xyz, range_g, step_ms, posture_ok,
+					CONFIG_MOTION_WAKE_STILL_MS);
+}
+
+bool motion_wake_update_still(struct motion_wake_state *st, const int *xyz,
+			      int range_g, uint32_t step_ms, bool posture_ok,
+			      uint32_t still_ms)
+{
 	uint32_t delta, sum = 0, hits = 0;
 	int i;
 
@@ -160,7 +168,7 @@ bool motion_wake_update(struct motion_wake_state *st, const int *xyz,
 		st->still_ms += step_ms;
 	else
 		st->still_ms = 0;
-	if (st->still_ms >= CONFIG_MOTION_WAKE_STILL_MS) {
+	if (st->still_ms >= still_ms) {
 		st->armed = true;
 		st->packet = 0;
 	}

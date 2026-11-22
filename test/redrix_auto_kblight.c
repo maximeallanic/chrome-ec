@@ -115,8 +115,44 @@ static int test_target(void)
 	return EC_SUCCESS;
 }
 
+static int test_motion_relights_only_from_idle_off_in_a_dark_tier(void)
+{
+	const struct auto_kblight_tier *dark = &tiers[0];
+	const struct auto_kblight_tier *bright = &tiers[2];
+
+	/* Lit (a key a moment ago): a move changes nothing. */
+	TEST_ASSERT(!auto_kblight_motion_relights(dark, 9999, 10));
+	/* Off because of the idle delay, in a dark tier: a move lights it. */
+	TEST_ASSERT(auto_kblight_motion_relights(dark, 10000, 10));
+	TEST_ASSERT(auto_kblight_motion_relights(dark, 3600000, 10));
+	/* A tier without keyboard: the policy keeps it off, whatever moves. */
+	TEST_ASSERT(!auto_kblight_motion_relights(bright, 10000, 10));
+	/* idle_s of 0: never off for idleness, nothing to relight. */
+	TEST_ASSERT(!auto_kblight_motion_relights(dark, 100000000, 0));
+	return EC_SUCCESS;
+}
+
+static int test_motion_relight_agrees_with_the_target(void)
+{
+	uint32_t since;
+	int t;
+
+	/* After a move (since = 0) the target is lit exactly where it relights. */
+	for (t = 0; t < AUTO_KBLIGHT_TIERS; t++)
+		for (since = 0; since <= 20000; since += 2500) {
+			bool relights = auto_kblight_motion_relights(&tiers[t], since, 10);
+			bool lit_after = auto_kblight_target(&tiers[t], 15, 0, 0, 10) > 0;
+			bool off_now = auto_kblight_target(&tiers[t], 15, 0, since, 10) == 0;
+
+			TEST_EQ(relights, off_now && lit_after, "%d");
+		}
+	return EC_SUCCESS;
+}
+
 void run_test(int argc, const char **argv)
 {
+	RUN_TEST(test_motion_relights_only_from_idle_off_in_a_dark_tier);
+	RUN_TEST(test_motion_relight_agrees_with_the_target);
 	RUN_TEST(test_level_rule_matches_the_old_behaviour);
 	RUN_TEST(test_level_is_non_increasing_and_in_steps);
 	RUN_TEST(test_offset_is_added_after_the_bound);

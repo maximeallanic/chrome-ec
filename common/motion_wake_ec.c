@@ -10,6 +10,13 @@
  * itself when the AP suspends and when it resumes: it is never reported to the
  * OS as a body detection change, and a stale one cannot wake the next sleep.
  *
+ * The same detector also runs while the AP is awake (S0), with a short stillness
+ * (AUTO_KBLIGHT_MOTION_STILL_MS), when the automatic keyboard backlight asks for
+ * it (redrix_auto_kblight_motion_wanted()): a move after the idle delay lights the
+ * keyboard again. Suspend and S0 never overlap, so they share the state and the
+ * queue; every change of mode starts the detector afresh. In S0 the detector does
+ * not touch the host: it only calls redrix_auto_kblight_motion().
+ *
  * Who runs where: the chipset hooks run on the HOOKS task, the samples come
  * from the MOTIONSENSE task. The detector and its queue belong to the
  * MOTIONSENSE task alone; a hook only raises a flag that the task consumes
@@ -30,6 +37,11 @@
 #include "tablet_mode.h"
 #include "util.h"
 
+#ifdef CONFIG_REDRIX_AUTO_KBLIGHT
+#include "auto_kblight_policy.h"
+#include "keyboard_scan.h"
+#endif
+
 #define MOTION_WAKE_EVENT EC_HOST_EVENT_MASK(EC_HOST_EVENT_BODY_DETECT_CHANGE)
 
 /* Period assumed when the sensor does not report its rate: the S3 ec_rate. */
@@ -43,6 +55,29 @@ static struct motion_wake_queue queue;
 static volatile bool suspended;
 static atomic_t reset_requested;
 static int enabled = 1;
+/* Owned by the MOTIONSENSE task: what the detector was fed for last time. */
+static bool listening;
+
+/* Is the detector fed: suspended (wake the AP), or awake for the keyboard light. */
+static bool is_listening(void)
+{
+	if (!enabled)
+		return false;
+#ifdef CONFIG_REDRIX_AUTO_KBLIGHT
+	if (!suspended)
+		return redrix_auto_kblight_motion_wanted();
+#endif
+	return suspended;
+}
+
+static uint32_t still_ms_now(void)
+{
+#ifdef CONFIG_REDRIX_AUTO_KBLIGHT
+	if (!suspended)
+		return AUTO_KBLIGHT_MOTION_STILL_MS;
+#endif
+	return CONFIG_MOTION_WAKE_STILL_MS;
+}
 
 /*
  * Called by the sensor driver, on the MOTIONSENSE task and deep inside its
@@ -54,7 +89,7 @@ void motion_wake_sensor_sample(const struct motion_sensor_t *sensor,
 {
 	int sample[3] = { xyz[0], xyz[1], xyz[2] };
 
-	if (!suspended || !enabled)
+	if (!is_listening())
 		return;
 	motion_wake_queue_push(&queue, sample);
 }
@@ -71,15 +106,18 @@ static uint32_t sample_period_ms(const struct motion_sensor_t *sensor)
 
 void motion_wake_sensor_data(const struct motion_sensor_t *sensor)
 {
+	bool now_listening = is_listening();
 	int xyz[3];
 
-	if (atomic_clear(&reset_requested)) {
+	/* A change of mode (suspend, resume, the light policy) starts afresh. */
+	if (atomic_clear(&reset_requested) || now_listening != listening) {
 		motion_wake_reset(&state);
 		motion_wake_queue_reset(&queue);
 	}
-	if (!IS_ENABLED(CONFIG_ACCEL_FIFO) && suspended && enabled)
+	listening = now_listening;
+	if (!IS_ENABLED(CONFIG_ACCEL_FIFO) && now_listening)
 		motion_wake_queue_push(&queue, sensor->xyz);
-	if (!suspended || !enabled) {
+	if (!now_listening) {
 		motion_wake_queue_reset(&queue);
 		return;
 	}
@@ -90,13 +128,22 @@ void motion_wake_sensor_data(const struct motion_sensor_t *sensor)
 	}
 
 	while (motion_wake_queue_pop(&queue, xyz)) {
-		if (!motion_wake_update(
+		if (!motion_wake_update_still(
 			    &state, xyz, sensor->current_range,
 			    sample_period_ms(sensor),
 			    motion_wake_posture_ok(lid_is_open(),
 						   tablet_get_mode(),
-						   motion_lid_get_angle())))
+						   motion_lid_get_angle()),
+			    still_ms_now()))
 			continue;
+#ifdef CONFIG_REDRIX_AUTO_KBLIGHT
+		if (!suspended) {
+			/* Awake: the keyboard light decides, on the HOOKS task. */
+			redrix_auto_kblight_motion();
+			motion_wake_queue_reset(&queue);
+			return;
+		}
+#endif
 		/*
 		 * Runs on the MOTIONSENSE task, whose stack is
 		 * VENTI_TASK_STACK_SIZE (928 bytes). No print of our own:

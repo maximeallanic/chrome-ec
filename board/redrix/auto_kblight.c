@@ -9,10 +9,15 @@
  * the host enables it, and only in S0: the EC forgets the settings at every
  * reset and the session sends them again.
  *
+ * A move of the laptop lights it again after the idle delay (the detector of
+ * motion_wake.c, fed in S0 by motion_wake_ec.c), under the same tiers: see
+ * auto_kblight_motion_relights() and docs/54.
+ *
  * While it is on, kblight_fade.c takes its target from here and ignores the
  * level the host asks for (gsd-power's dimming still reaches the enable).
  */
 
+#include "atomic.h"
 #include "auto_kblight.h"
 #include "chipset.h"
 #include "common.h"
@@ -35,8 +40,14 @@ static struct {
 	int8_t tier;
 	int8_t target;
 	uint32_t last_key_ms;
+	bool motion_allowed; /* the session lets a move light the keyboard */
+	uint8_t motion_count;
 	struct auto_kblight_tier tiers[AUTO_KBLIGHT_TIERS];
-} st = { .screen_pct = AUTO_KBLIGHT_SCREEN_UNKNOWN, .tier = -1, .target = -1 };
+} st = { .screen_pct = AUTO_KBLIGHT_SCREEN_UNKNOWN, .tier = -1, .target = -1,
+	 .motion_allowed = true };
+
+/* Raised by the MOTIONSENSE task, consumed on the HOOKS task. */
+static atomic_t motion_pending;
 
 static uint32_t now_ms(void)
 {
@@ -92,6 +103,33 @@ void redrix_auto_kblight_activity(void)
 	/* From the idle-off state: light at once, not at the next tick. */
 	if (st.target == 0)
 		hook_call_deferred(&auto_kblight_tick_data, 0);
+}
+
+static void auto_kblight_motion_handle(void)
+{
+	if (!atomic_clear(&motion_pending) || !st.active || !st.motion_allowed ||
+	    st.tier < 0)
+		return;
+	/* The tiers decide: bright room, or the light is on already: nothing. */
+	if (!auto_kblight_motion_relights(&st.tiers[st.tier],
+					  now_ms() - st.last_key_ms, st.idle_s))
+		return;
+	st.motion_count++;
+	redrix_auto_kblight_activity();
+}
+DECLARE_DEFERRED(auto_kblight_motion_handle);
+
+/* MOTIONSENSE task: no more than a flag and a deferred call. */
+void redrix_auto_kblight_motion(void)
+{
+	atomic_or(&motion_pending, 1);
+	hook_call_deferred(&auto_kblight_motion_handle_data, 0);
+}
+
+/* The awake detector runs only while a move could light the keyboard. */
+bool redrix_auto_kblight_motion_wanted(void)
+{
+	return st.active && st.motion_allowed && st.idle_s;
 }
 
 static void auto_kblight_resume(void)
@@ -158,6 +196,9 @@ static enum ec_status host_auto_kblight(struct host_cmd_handler_args *args)
 	case EC_REDRIX_AUTO_KBLIGHT_POKE:
 		redrix_auto_kblight_activity();
 		break;
+	case EC_REDRIX_AUTO_KBLIGHT_MOTION:
+		st.motion_allowed = p->enabled;
+		break;
 	default:
 		return EC_RES_INVALID_PARAM;
 	}
@@ -169,6 +210,8 @@ static enum ec_status host_auto_kblight(struct host_cmd_handler_args *args)
 		r->screen_target_pct = st.tiers[st.tier].screen_pct;
 	}
 	r->kb_target_pct = st.target < 0 ? 0 : st.target;
+	r->motion = st.motion_allowed;
+	r->motion_count = st.motion_count;
 	args->response_size = sizeof(*r);
 	return EC_RES_SUCCESS;
 }

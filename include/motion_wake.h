@@ -77,6 +77,15 @@ bool motion_wake_update(struct motion_wake_state *st, const int *xyz,
 			int range_g, uint32_t step_ms, bool posture_ok);
 
 /**
+ * Same as motion_wake_update() with a stillness of @still_ms instead of
+ * CONFIG_MOTION_WAKE_STILL_MS: the awake (S0) use of the detector, where the
+ * keyboard backlight is relit by a move (board/redrix/auto_kblight.c).
+ */
+bool motion_wake_update_still(struct motion_wake_state *st, const int *xyz,
+			      int range_g, uint32_t step_ms, bool posture_ok,
+			      uint32_t still_ms);
+
+/**
  * Whether the machine is in a position where a movement means "picked up to be
  * used": lid open, not in tablet mode (hinge at 360 or tent: the lid Hall
  * sensor can read "open" there, in a bag or on a table) and, when the lid angle

@@ -21,6 +21,10 @@
  *    5 % (the steps gsd-power gives this keyboard); under half a step: off.
  *  - Off in a tier that does not allow the keyboard, and after IDLE_S
  *    seconds without a key; the first key lights it again.
+ *  - Picking the laptop up or moving it lights it again too, but only from
+ *    the idle-off state of a tier that allows the keyboard
+ *    (auto_kblight_motion_relights()): the light thresholds are the tiers',
+ *    nothing is repeated for the motion.
  */
 
 #ifndef __CROS_EC_REDRIX_AUTO_KBLIGHT_POLICY_H
@@ -34,6 +38,12 @@
 #define AUTO_KBLIGHT_OFFSET_MAX 50
 /* The screen brightness the session has not told yet. */
 #define AUTO_KBLIGHT_SCREEN_UNKNOWN 0xFF
+/*
+ * Stillness the base must show before a move relights the keyboard. The idle
+ * delay is 10 s by default: a laptop put down is armed before the light goes
+ * out, and typing, a knock or a vehicle (never still) do not relight it.
+ */
+#define AUTO_KBLIGHT_MOTION_STILL_MS 5000
 
 struct auto_kblight_tier {
 	uint16_t min_lux;
@@ -78,6 +88,26 @@ static inline int auto_kblight_level(int screen_pct, int offset_pct)
 	       AUTO_KBLIGHT_STEP_PCT;
 }
 
+/* True once IDLE_S seconds have passed without a key (0: never). */
+static inline bool auto_kblight_idle(uint32_t since_key_ms, uint32_t idle_s)
+{
+	return idle_s && since_key_ms >= idle_s * 1000;
+}
+
+/*
+ * Whether a movement of the laptop should light the keyboard: it is off only
+ * because of the idle delay, in a tier where the policy would have it lit
+ * (ambient light low enough). A move while it is lit changes nothing (it is
+ * not a key: it does not hold the light on); in a bright tier the policy
+ * keeps it off whatever happens.
+ */
+static inline bool auto_kblight_motion_relights(const struct auto_kblight_tier *tier,
+						uint32_t since_key_ms,
+						uint32_t idle_s)
+{
+	return tier->keyboard && auto_kblight_idle(since_key_ms, idle_s);
+}
+
 /*
  * What the keyboard backlight should show now.
  *
@@ -90,7 +120,7 @@ static inline int auto_kblight_target(const struct auto_kblight_tier *tier,
 				      int screen_pct, int offset_pct,
 				      uint32_t since_key_ms, uint32_t idle_s)
 {
-	if (!tier->keyboard || (idle_s && since_key_ms >= idle_s * 1000))
+	if (!tier->keyboard || auto_kblight_idle(since_key_ms, idle_s))
 		return 0;
 	if (screen_pct == AUTO_KBLIGHT_SCREEN_UNKNOWN)
 		screen_pct = tier->screen_pct;

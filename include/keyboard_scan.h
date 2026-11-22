@@ -236,6 +236,12 @@ void test_keyboard_scan_debounce_reset(void);
 #ifdef CONFIG_REDRIX_AUTO_KBLIGHT
 /* A key was pressed or released (board/redrix/auto_kblight.c). */
 void redrix_auto_kblight_activity(void);
+/*
+ * The laptop is being moved (common/motion_wake_ec.c, MOTIONSENSE task: it
+ * only raises a flag), and whether the awake detector has to run at all.
+ */
+void redrix_auto_kblight_motion(void);
+bool redrix_auto_kblight_motion_wanted(void);
 #endif
 
 #endif /* __CROS_EC_KEYBOARD_SCAN_H */

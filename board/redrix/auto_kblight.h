@@ -25,6 +25,12 @@ enum ec_redrix_auto_kblight_op {
 	EC_REDRIX_AUTO_KBLIGHT_SCREEN = 2,
 	/* a pointer or touch event the EC does not see counts as a key */
 	EC_REDRIX_AUTO_KBLIGHT_POKE = 3,
+	/*
+	 * enabled: a move of the laptop may light the keyboard again after the idle
+	 * delay (motion relight). The session sends 0 while the user's screen is off
+	 * or the option is off. On after an EC reset: the session sends it again.
+	 */
+	EC_REDRIX_AUTO_KBLIGHT_MOTION = 4,
 };
 
 struct ec_params_redrix_auto_kblight {
@@ -43,7 +49,8 @@ struct ec_response_redrix_auto_kblight {
 	uint8_t screen_target_pct; /* what the tier asks of the screen */
 	uint8_t kb_target_pct; /* what the keyboard is asked now */
 	uint16_t lux;
-	uint16_t reserved;
+	uint8_t motion; /* the motion relight is allowed (op MOTION) */
+	uint8_t motion_count; /* keyboard relit by a move since the reset, wraps */
 } __ec_align4;
 
 #endif /* __CROS_EC_REDRIX_AUTO_KBLIGHT_H */

@@ -466,8 +466,94 @@ static int test_queue_order_and_overflow(void)
 	return EC_SUCCESS;
 }
 
+/* Awake use (keyboard light): the same detector, a stillness of 5 s. */
+static bool feed_still(int x_mg, int y_mg, int z_mg, bool posture_ok,
+		       uint32_t still_ms)
+{
+	int xyz[3] = { counts_from_mg(x_mg), counts_from_mg(y_mg),
+		       counts_from_mg(1000 + z_mg) };
+
+	now += STEP_MS;
+	return motion_wake_update_still(&st, xyz, RANGE_G, STEP_MS, posture_ok,
+					still_ms);
+}
+
+static bool rest_still(uint32_t ms, uint32_t still_ms)
+{
+	uint32_t start = now;
+	bool fired = false;
+	int i = 0;
+
+	while (now - start < ms) {
+		int n = (i++ % 2) ? 5 : -5;
+
+		fired |= feed_still(n, -n, n, true, still_ms);
+	}
+	return fired;
+}
+
+static bool pick_up_still(int samples, bool posture_ok, uint32_t still_ms)
+{
+	bool fired = false;
+	int i;
+
+	for (i = 0; i < samples; i++)
+		fired |= feed_still(i % 2 ? 400 : -300, i % 2 ? -250 : 350, 0,
+				    posture_ok, still_ms);
+	return fired;
+}
+
+static int test_short_stillness_awake(void)
+{
+	reset_detector();
+	/* 6 s of rest is enough for 5 s, not for the 30 s of the suspend wake. */
+	TEST_ASSERT(!rest_still(6000, 5000));
+	TEST_ASSERT(pick_up_still(8, true, 5000));
+
+	reset_detector();
+	TEST_ASSERT(!rest_still(6000, CONFIG_MOTION_WAKE_STILL_MS));
+	TEST_ASSERT(!pick_up_still(16, true, CONFIG_MOTION_WAKE_STILL_MS));
+	return EC_SUCCESS;
+}
+
+static int test_short_stillness_not_reached(void)
+{
+	reset_detector();
+	TEST_ASSERT(!rest_still(4000, 5000));
+	TEST_ASSERT(!pick_up_still(16, true, 5000));
+	return EC_SUCCESS;
+}
+
+static int test_short_stillness_posture_gates(void)
+{
+	reset_detector();
+	TEST_ASSERT(!rest_still(6000, 5000));
+	/* Lid closed or tablet: not a pick-up to use, and it forgets the stillness. */
+	TEST_ASSERT(!pick_up_still(8, false, 5000));
+	TEST_ASSERT(!pick_up_still(8, true, 5000));
+	return EC_SUCCESS;
+}
+
+static int test_short_stillness_not_while_typing(void)
+{
+	int i;
+
+	reset_detector();
+	/* A 5 s still period never completes while it is shaken every 3 s. */
+	for (i = 0; i < 6; i++) {
+		TEST_ASSERT(!rest_still(3000, 5000));
+		TEST_ASSERT(!feed_still(120, 100, 0, true, 5000));
+	}
+	TEST_ASSERT(!pick_up_still(1, true, 5000));
+	return EC_SUCCESS;
+}
+
 void run_test(int argc, const char **argv)
 {
+	RUN_TEST(test_short_stillness_awake);
+	RUN_TEST(test_short_stillness_not_reached);
+	RUN_TEST(test_short_stillness_posture_gates);
+	RUN_TEST(test_short_stillness_not_while_typing);
 	RUN_TEST(test_pick_up_after_stillness_fires);
 	RUN_TEST(test_fires_only_once);
 	RUN_TEST(test_not_armed_before_still_period);
