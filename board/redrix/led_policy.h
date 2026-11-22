@@ -10,6 +10,20 @@
  * limit), off on battery. Blinking is kept for what needs attention: a low
  * battery (amber, 1 s on / 1 s off) and a charger error (amber, 0.5 s).
  *
+ * Meanings added with the session's help (docs/54 item 10), all on the same
+ * steady/blink grammar and none of them touching the power LED:
+ *  - a low battery blinks amber on both ports in every chipset state, off
+ *    included (the EC is awake in S5/G3 until it hibernates), and a critical
+ *    one (under 5 %, the EC shuts the machine down at 3 %) blinks twice as fast;
+ *  - a complete charge (plugged, not charging, 95 % or more) is white on BOTH
+ *    ports, whereas a battery held by the 75-80 % band shows white on the
+ *    active port only;
+ *  - a notification the session left pending (host command 0x3E60, with a
+ *    time to live so that a dead session cannot leave it for ever) is a white
+ *    blip on both ports every 4 s, only while the chipset is not in S0 and
+ *    never over an alert. It rides the 500 ms tick the LED task already has in
+ *    every state: it adds no wake-up to the sleeping EC.
+ *
  * Power LED (PWM): on in S0, a faint steady glow in suspend, off when off;
  * every change of level is a fade. The keyboard backlight (kblight_fade.c)
  * uses the same fade.
@@ -27,6 +41,14 @@
 #define LED_POLICY_BATTERY_TICK_MS 500
 /* Below this charge, on battery, the charge LEDs blink amber. */
 #define LED_POLICY_LOW_BATTERY_PERCENT 10
+/* Below this one, twice as fast. */
+#define LED_POLICY_CRITICAL_BATTERY_PERCENT 5
+/* Plugged in and not charging at or above this: complete, both ports white. */
+#define LED_POLICY_COMPLETE_PERCENT 95
+/* A pending notification shows for one tick out of this many (4 s). */
+#define LED_POLICY_NOTIFY_PERIOD_TICKS 8
+/* Longest time to live the session may give a notification (s). */
+#define LED_POLICY_NOTIFY_MAX_TTL_S 3600
 
 enum led_policy_color {
 	LED_POLICY_KEEP = 0, /* State in transition: leave the LEDs alone */
@@ -74,6 +96,7 @@ led_policy_battery(enum led_pwr_state state, bool ac, int percent,
 	case LED_PWRS_FORCED_IDLE:
 		/* Plugged in, not charging: full or held by a charge limit. */
 		r.color = LED_POLICY_WHITE;
+		r.all_ports = percent >= LED_POLICY_COMPLETE_PERCENT;
 		break;
 	case LED_PWRS_DISCHARGE:
 	case LED_PWRS_DISCHARGE_FULL:
@@ -83,8 +106,13 @@ led_policy_battery(enum led_pwr_state state, bool ac, int percent,
 			 * battery feed the system although power is present.
 			 */
 			r.color = LED_POLICY_WHITE;
+			r.all_ports = percent >= LED_POLICY_COMPLETE_PERCENT;
 		} else if (percent < LED_POLICY_LOW_BATTERY_PERCENT) {
-			r.color = slow_on ? LED_POLICY_AMBER : LED_POLICY_OFF;
+			bool on = percent < LED_POLICY_CRITICAL_BATTERY_PERCENT ?
+					  fast_on :
+					  slow_on;
+
+			r.color = on ? LED_POLICY_AMBER : LED_POLICY_OFF;
 			r.all_ports = true;
 		} else {
 			r.color = LED_POLICY_OFF;
@@ -96,6 +124,46 @@ led_policy_battery(enum led_pwr_state state, bool ac, int percent,
 		break;
 	}
 	return r;
+}
+
+/* The charge LEDs blink for something that needs the user: no overlay on it. */
+static inline bool led_policy_is_alert(enum led_pwr_state state, bool ac,
+				       int percent)
+{
+	return state == LED_PWRS_ERROR ||
+	       ((state == LED_PWRS_DISCHARGE ||
+		 state == LED_PWRS_DISCHARGE_FULL) &&
+		!ac && percent < LED_POLICY_LOW_BATTERY_PERCENT);
+}
+
+/*
+ * led_policy_battery() with a pending notification overlaid: one white blip
+ * on both ports every LED_POLICY_NOTIFY_PERIOD_TICKS, except over an alert
+ * and while the charger is not settled.
+ */
+static inline struct led_policy_battery
+led_policy_battery_notify(enum led_pwr_state state, bool ac, int percent,
+			  unsigned int ticks, bool notify)
+{
+	struct led_policy_battery r = led_policy_battery(state, ac, percent,
+							 ticks);
+
+	if (notify && r.color != LED_POLICY_KEEP &&
+	    !led_policy_is_alert(state, ac, percent) &&
+	    ticks % LED_POLICY_NOTIFY_PERIOD_TICKS == 0) {
+		r.color = LED_POLICY_WHITE;
+		r.all_ports = true;
+	}
+	return r;
+}
+
+/*
+ * A notification left until @until_s (seconds of EC time, 0: none) is
+ * pending at @now_s. Wrapping-safe.
+ */
+static inline bool led_policy_notify_pending(uint32_t until_s, uint32_t now_s)
+{
+	return until_s != 0 && (int32_t)(until_s - now_s) > 0;
 }
 
 /*

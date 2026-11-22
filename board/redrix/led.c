@@ -15,6 +15,7 @@
 #include "hooks.h"
 #include "host_command.h"
 #include "led_common.h"
+#include "led_notify.h"
 #include "led_policy.h"
 #include "pwm.h"
 #include "task.h"
@@ -155,13 +156,24 @@ static void set_port_colors(enum led_color color, bool all_ports)
 					      LED_OFF);
 }
 
+/* End of the pending notification, in seconds of EC time, 0 if none. */
+static uint32_t notify_until_s;
+
+static uint32_t now_s(void)
+{
+	return (uint32_t)(get_time().val / SECOND);
+}
+
 static void led_set_battery(void)
 {
 	static unsigned int battery_ticks;
 	struct led_policy_battery r;
+	bool notify = led_policy_notify_pending(notify_until_s, now_s()) &&
+		      !chipset_in_or_transitioning_to_state(CHIPSET_STATE_ON);
 
-	r = led_policy_battery(led_pwr_get_state(), extpower_is_present(),
-			       charge_get_percent(), battery_ticks++);
+	r = led_policy_battery_notify(led_pwr_get_state(), extpower_is_present(),
+				      charge_get_percent(), battery_ticks++,
+				      notify);
 	switch (r.color) {
 	case LED_POLICY_OFF:
 		set_port_colors(LED_OFF, r.all_ports);
@@ -276,3 +288,33 @@ void led_task(void *u)
 		task_wait_event(wait);
 	}
 }
+
+static enum ec_status host_led_notify(struct host_cmd_handler_args *args)
+{
+	const struct ec_params_redrix_led_notify *p = args->params;
+	struct ec_response_redrix_led_notify *r = args->response;
+	uint32_t now = now_s();
+
+	switch (p->op) {
+	case EC_REDRIX_LED_NOTIFY_GET:
+		break;
+	case EC_REDRIX_LED_NOTIFY_SET:
+		if (p->ttl_s == 0 || p->ttl_s > LED_POLICY_NOTIFY_MAX_TTL_S)
+			return EC_RES_INVALID_PARAM;
+		/* ttl_s >= 1, so this is never the 0 of "none". */
+		notify_until_s = now + p->ttl_s;
+		break;
+	case EC_REDRIX_LED_NOTIFY_CLEAR:
+		notify_until_s = 0;
+		break;
+	default:
+		return EC_RES_INVALID_PARAM;
+	}
+	r->pending = led_policy_notify_pending(notify_until_s, now);
+	r->reserved = 0;
+	r->remaining_s = r->pending ? notify_until_s - now : 0;
+	args->response_size = sizeof(*r);
+	return EC_RES_SUCCESS;
+}
+DECLARE_PRIVATE_HOST_COMMAND(EC_CMD_REDRIX_LED_NOTIFY, host_led_notify,
+			     EC_VER_MASK(0));

@@ -97,6 +97,110 @@ static int test_error_blinks_fast_on_both_ports(void)
 	return EC_SUCCESS;
 }
 
+static int test_critical_battery_blinks_fast_in_every_state(void)
+{
+	unsigned int t;
+
+	for (t = 0; t < 12; t++) {
+		/* No chipset state in the policy: off, suspend and S0 alike. */
+		struct led_policy_battery r =
+			bat(LED_PWRS_DISCHARGE, false, 4, t);
+
+		TEST_EQ(r.color, t % 2 ? LED_POLICY_OFF : LED_POLICY_AMBER,
+			"%d");
+		TEST_ASSERT(r.all_ports);
+		/* 5 % and over: back to the slow blink. */
+		TEST_EQ(bat(LED_PWRS_DISCHARGE, false, 5, t).color,
+			(t % 4 < 2) ? LED_POLICY_AMBER : LED_POLICY_OFF, "%d");
+	}
+	return EC_SUCCESS;
+}
+
+static int test_complete_charge_is_white_on_both_ports(void)
+{
+	static const enum led_pwr_state held[] = {
+		LED_PWRS_FORCED_IDLE, LED_PWRS_IDLE, LED_PWRS_CHARGE_NEAR_FULL,
+		LED_PWRS_DISCHARGE, LED_PWRS_DISCHARGE_FULL
+	};
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(held); i++) {
+		struct led_policy_battery full = bat(held[i], true, 95, 0);
+		struct led_policy_battery limit = bat(held[i], true, 94, 0);
+
+		TEST_EQ(full.color, LED_POLICY_WHITE, "%d");
+		TEST_ASSERT(full.all_ports);
+		TEST_EQ(limit.color, LED_POLICY_WHITE, "%d");
+		TEST_ASSERT(!limit.all_ports);
+	}
+	/* Charging is never "complete": amber on the active port. */
+	TEST_ASSERT(!bat(LED_PWRS_CHARGE, true, 99, 0).all_ports);
+	return EC_SUCCESS;
+}
+
+static struct led_policy_battery bat_n(enum led_pwr_state s, bool ac, int pct,
+				       unsigned int ticks, bool notify)
+{
+	return led_policy_battery_notify(s, ac, pct, ticks, notify);
+}
+
+static int test_notification_is_a_white_blip_every_four_seconds(void)
+{
+	unsigned int t;
+
+	for (t = 0; t < 32; t++) {
+		/* On battery: off, except the blip. */
+		struct led_policy_battery r =
+			bat_n(LED_PWRS_DISCHARGE, false, 50, t, true);
+
+		if (t % 8 == 0) {
+			TEST_EQ(r.color, LED_POLICY_WHITE, "%d");
+			TEST_ASSERT(r.all_ports);
+		} else {
+			TEST_EQ(r.color, LED_POLICY_OFF, "%d");
+		}
+		/* Not pending: exactly the policy without it. */
+		TEST_EQ(bat_n(LED_PWRS_DISCHARGE, false, 50, t, false).color,
+			LED_POLICY_OFF, "%d");
+		/* Charging keeps its colour between two blips. */
+		if (t % 8)
+			TEST_EQ(bat_n(LED_PWRS_CHARGE, true, 50, t, true).color,
+				LED_POLICY_AMBER, "%d");
+	}
+	return EC_SUCCESS;
+}
+
+static int test_notification_never_covers_an_alert(void)
+{
+	unsigned int t;
+
+	for (t = 0; t < 16; t++) {
+		/* Low and critical battery, charger error: the plain blink. */
+		TEST_EQ(bat_n(LED_PWRS_DISCHARGE, false, 9, t, true).color,
+			bat(LED_PWRS_DISCHARGE, false, 9, t).color, "%d");
+		TEST_EQ(bat_n(LED_PWRS_DISCHARGE, false, 3, t, true).color,
+			bat(LED_PWRS_DISCHARGE, false, 3, t).color, "%d");
+		TEST_EQ(bat_n(LED_PWRS_ERROR, true, 50, t, true).color,
+			bat(LED_PWRS_ERROR, true, 50, t).color, "%d");
+		/* An unsettled charger keeps the LEDs as they are. */
+		TEST_EQ(bat_n(LED_PWRS_INIT, true, 50, t, true).color,
+			LED_POLICY_KEEP, "%d");
+	}
+	return EC_SUCCESS;
+}
+
+static int test_notification_pending_window(void)
+{
+	TEST_ASSERT(!led_policy_notify_pending(0, 100));
+	TEST_ASSERT(led_policy_notify_pending(110, 100));
+	TEST_ASSERT(!led_policy_notify_pending(100, 100));
+	TEST_ASSERT(!led_policy_notify_pending(90, 100));
+	/* The 32-bit seconds counter wrapping. */
+	TEST_ASSERT(led_policy_notify_pending(5, 0xfffffffeu));
+	TEST_ASSERT(!led_policy_notify_pending(0xfffffffeu, 5));
+	return EC_SUCCESS;
+}
+
 static int test_unsettled_states_keep(void)
 {
 	static const enum led_pwr_state s[] = { LED_PWRS_UNCHANGE,
@@ -222,6 +326,11 @@ void run_test(int argc, const char **argv)
 	RUN_TEST(test_on_battery_is_off);
 	RUN_TEST(test_low_battery_blinks_slowly_on_both_ports);
 	RUN_TEST(test_error_blinks_fast_on_both_ports);
+	RUN_TEST(test_critical_battery_blinks_fast_in_every_state);
+	RUN_TEST(test_complete_charge_is_white_on_both_ports);
+	RUN_TEST(test_notification_is_a_white_blip_every_four_seconds);
+	RUN_TEST(test_notification_never_covers_an_alert);
+	RUN_TEST(test_notification_pending_window);
 	RUN_TEST(test_unsettled_states_keep);
 	RUN_TEST(test_power_targets);
 	RUN_TEST(test_suspend_is_a_faint_steady_glow);
