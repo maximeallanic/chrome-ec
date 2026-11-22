@@ -165,6 +165,16 @@ int board_get_battery_soc(void);
  */
 int charge_get_display_charge(void);
 
+#ifdef CONFIG_REDRIX_ADAPTIVE_CHARGE
+/*
+ * Stop sustaining the battery (charge to full) and remember the band, then
+ * give it back. Both are no-ops when the sustainer is off, when it is already
+ * released, or (restore) when the host has set a band since.
+ */
+void charge_sustainer_release(void);
+void charge_sustainer_restore(void);
+#endif
+
 /**
  * Check if board is consuming full input current
  *

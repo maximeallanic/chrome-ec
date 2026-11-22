@@ -222,6 +222,36 @@ static void battery_sustainer_disable(void)
 	battery_sustainer_set(-1, -1);
 }
 
+#ifdef CONFIG_REDRIX_ADAPTIVE_CHARGE
+static struct sustain_soc released_band;
+static bool band_released;
+
+static int set_chg_ctrl_mode(enum ec_charge_control_mode mode);
+
+void charge_sustainer_release(void)
+{
+	if (band_released || !battery_sustainer_enabled())
+		return;
+	released_band = sustain_soc;
+	band_released = true;
+	battery_sustainer_disable();
+	set_chg_ctrl_mode(CHARGE_CONTROL_NORMAL);
+}
+
+void charge_sustainer_restore(void)
+{
+	if (!band_released)
+		return;
+	band_released = false;
+	/* A band the host set meanwhile wins; the mode follows by itself. */
+	if (battery_sustainer_enabled())
+		return;
+	if (battery_sustainer_set(released_band.lower, released_band.upper) ==
+	    EC_SUCCESS)
+		sustain_soc.flags = released_band.flags;
+}
+#endif
+
 static const char *const state_list[] = { "idle", "discharge", "charge",
 					  "precharge" };
 BUILD_ASSERT(ARRAY_SIZE(state_list) == CHARGE_STATE_COUNT);

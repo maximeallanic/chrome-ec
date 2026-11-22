@@ -116,6 +116,12 @@
  * links its data at the base of RAM, where the stock RO's bss is wiped.
  */
 #ifdef SECTION_IS_RW
+/*
+ * Adaptive charging (board/redrix/adaptive_charge.c, docs/54 item 4): the
+ * session asks the EC to lift the 75-80 % band for a window before the usual
+ * time of unplugging. RW only: charge_state.c is shared with RO.
+ */
+#define CONFIG_REDRIX_ADAPTIVE_CHARGE
 #define CONFIG_REDRIX_EC_JOURNAL
 /* RW image in code RAM read only for the CPU (code_ram_trap.c): diagnosis of the bit flip at 0x1009d0ab */
 #define CONFIG_REDRIX_CODE_RAM_TRAP

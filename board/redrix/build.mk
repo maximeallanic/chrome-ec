@@ -12,6 +12,7 @@ CHIP_VARIANT:=npcx9m3f
 BASEBOARD:=brya
 
 board-y=
+board-$(CONFIG_REDRIX_ADAPTIVE_CHARGE)+=adaptive_charge.o
 board-y+=battery.o
 board-y+=board.o
 board-y+=cbi_ssfc.o

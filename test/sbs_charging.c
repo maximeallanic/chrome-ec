@@ -1322,9 +1322,51 @@ test_static int test_default_sustainer_band(void)
 	return EC_SUCCESS;
 }
 
+/* adaptive charging (board/redrix/adaptive_charge.c): lift and put back the band */
+void charge_sustainer_release(void);
+void charge_sustainer_restore(void);
+
+test_static int test_sustainer_release_restore(void)
+{
+	struct ec_response_charge_control r;
+
+	TEST_EQ(battery_sustainer_set(3, 75, 80, 0), EC_RES_SUCCESS, "%d");
+	charge_sustainer_release();
+	TEST_ASSERT(!battery_sustainer_enabled());
+	TEST_EQ(battery_sustainer_get(3, &r), EC_RES_SUCCESS, "%d");
+	TEST_EQ(r.mode, CHARGE_CONTROL_NORMAL, "%d");
+	/* A second release must not overwrite the saved band with "off". */
+	charge_sustainer_release();
+	charge_sustainer_restore();
+	TEST_ASSERT(battery_sustainer_enabled());
+	TEST_EQ(battery_sustainer_get(3, &r), EC_RES_SUCCESS, "%d");
+	TEST_EQ(r.sustain_soc.lower, 75, "%d");
+	TEST_EQ(r.sustain_soc.upper, 80, "%d");
+	/* Nothing released: restore does nothing. */
+	TEST_EQ(battery_sustainer_set(3, 60, 70, 0), EC_RES_SUCCESS, "%d");
+	charge_sustainer_restore();
+	TEST_EQ(battery_sustainer_get(3, &r), EC_RES_SUCCESS, "%d");
+	TEST_EQ(r.sustain_soc.upper, 70, "%d");
+
+	/* A band the host set while released wins over the saved one. */
+	charge_sustainer_release();
+	TEST_EQ(battery_sustainer_set(3, 50, 55, 0), EC_RES_SUCCESS, "%d");
+	charge_sustainer_restore();
+	TEST_EQ(battery_sustainer_get(3, &r), EC_RES_SUCCESS, "%d");
+	TEST_EQ(r.sustain_soc.upper, 55, "%d");
+
+	/* Sustainer off: release has nothing to lift, restore nothing to give. */
+	TEST_EQ(battery_sustainer_set(3, -1, -1, 0), EC_RES_SUCCESS, "%d");
+	charge_sustainer_release();
+	charge_sustainer_restore();
+	TEST_ASSERT(!battery_sustainer_enabled());
+	return EC_SUCCESS;
+}
+
 void run_test(int argc, const char **argv)
 {
 	RUN_TEST(test_default_sustainer_band);
+	RUN_TEST(test_sustainer_release_restore);
 	RUN_TEST(test_charge_state);
 	RUN_TEST(test_static_read_failure_keeps_last_good);
 	RUN_TEST(test_static_read_failure_tracks_ac);
