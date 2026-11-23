@@ -39,6 +39,11 @@ struct bc12_status {
 /* Used to store last BC1.2 detection result */
 static enum charge_supplier bc12_supplier[CONFIG_USB_PD_PORT_MAX_COUNT];
 
+#ifdef CONFIG_BC12_PI3USB9201_USB_PATH_AFTER_UFP_DETECT
+/* The port is a USB device (UFP) towards its partner: D+/D- are wanted by the AP */
+static bool bc12_data_ufp[CONFIG_USB_PD_PORT_MAX_COUNT];
+#endif
+
 /*
  * The USB Type-C specification limits the maximum amount of current from BC 1.2
  * suppliers to 1.5A.  Technically, proprietary methods are not allowed, but we
@@ -160,6 +165,25 @@ static void bc12_update_charge_manager(int port, int client_status)
 	pi3usb9201_bc12_detect_ctrl(port, 0);
 	/* Inform charge manager of new supplier type and current limit */
 	bc12_update_supplier(supplier, port, &new_chg);
+
+#ifdef CONFIG_BC12_PI3USB9201_USB_PATH_AFTER_UFP_DETECT
+	/*
+	 * Detection leaves the chip in CLIENT mode, whose D+/D- switch is open:
+	 * the AP's USB device controller never sees the partner, so a port that
+	 * is a USB device (UFP) towards a data host cannot enumerate. The charge
+	 * type is now recorded in the charge manager, so close the switch. A
+	 * dedicated charger (DCP, proprietary) has no data to carry and keeps
+	 * its D+/D- shorted pair away from the AP.
+	 */
+	if (bc12_data_ufp[port] &&
+	    (supplier == CHARGE_SUPPLIER_BC12_SDP ||
+	     supplier == CHARGE_SUPPLIER_BC12_CDP ||
+	     supplier == CHARGE_SUPPLIER_OTHER)) {
+		CPRINTS("pi3usb9201[p%d]: USB path on", port);
+		pi3usb9201_set_mode(port, PI3USB9201_USB_PATH_ON);
+		pi3usb9201_interrupt_mask(port, 1);
+	}
+#endif
 }
 
 static int bc12_detect_start(int port)
@@ -287,6 +311,9 @@ static void pi3usb9201_usb_charger_task_event(const int port, uint32_t evt)
 		CPRINTS("VBUS p%d %d", port, pd_snk_is_vbus_provided(port));
 
 	if (evt & USB_CHG_EVENT_DR_UFP) {
+#ifdef CONFIG_BC12_PI3USB9201_USB_PATH_AFTER_UFP_DETECT
+		bc12_data_ufp[port] = true;
+#endif
 		bc12_power_up(port);
 		if (bc12_detect_start(port)) {
 			struct charge_port_info new_chg;
@@ -308,6 +335,9 @@ static void pi3usb9201_usb_charger_task_event(const int port, uint32_t evt)
 	}
 
 	if (evt & USB_CHG_EVENT_DR_DFP) {
+#ifdef CONFIG_BC12_PI3USB9201_USB_PATH_AFTER_UFP_DETECT
+		bc12_data_ufp[port] = false;
+#endif
 #ifdef CONFIG_BC12_CLIENT_MODE_ONLY_PI3USB9201
 		pi3usb9201_set_mode(port, PI3USB9201_USB_PATH_ON);
 #else
@@ -343,8 +373,12 @@ static void pi3usb9201_usb_charger_task_event(const int port, uint32_t evt)
 #endif
 	}
 
-	if (evt & USB_CHG_EVENT_CC_OPEN)
+	if (evt & USB_CHG_EVENT_CC_OPEN) {
+#ifdef CONFIG_BC12_PI3USB9201_USB_PATH_AFTER_UFP_DETECT
+		bc12_data_ufp[port] = false;
+#endif
 		bc12_power_down(port);
+	}
 }
 
 #if defined(CONFIG_CHARGE_RAMP_SW) || defined(CONFIG_CHARGE_RAMP_HW)

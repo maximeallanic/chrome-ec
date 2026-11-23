@@ -5609,6 +5609,15 @@
 /* Common USB / BC1.2 charger detection routines */
 #undef CONFIG_USB_CHARGER
 
+/*
+ * PI3USB9201: once the BC1.2 detection of a port that is a USB device (UFP) has
+ * completed against a data-capable source (SDP, CDP or unknown), switch the chip
+ * from CLIENT mode (D+/D- open) to USB_PATH_ON so that the AP's USB device
+ * controller can reach the host. Without it the port reports the charger type
+ * but never enumerates as a gadget.
+ */
+#undef CONFIG_BC12_PI3USB9201_USB_PATH_AFTER_UFP_DETECT
+
 /* Only allow PI3USB9201 to advertise itself as BC1.2 client */
 #undef CONFIG_BC12_CLIENT_MODE_ONLY_PI3USB9201
 

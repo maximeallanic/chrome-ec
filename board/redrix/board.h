@@ -222,6 +222,8 @@
 #define CONFIG_USB_PD_FRS_PPC
 
 #define CONFIG_USBC_RETIMER_INTEL_BB
+/* A port that is a USB device (UFP) needs the PI3USB9201 D+/D- path closed after detection (gadget mode, tablet) */
+#define CONFIG_BC12_PI3USB9201_USB_PATH_AFTER_UFP_DETECT
 
 #define CONFIG_USBC_PPC_SYV682X
 #define CONFIG_USBC_PPC_NX20P3483
