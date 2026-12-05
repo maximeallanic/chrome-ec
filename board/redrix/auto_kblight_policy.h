@@ -17,8 +17,12 @@
  *    of the screen the session shows): 105 - 3 S, bounded to 0..100 (the
  *    line through screen 15 % = keyboard 60 % and screen 25 % = 30 %, the
  *    two points of the old fixed behaviour). The user's offset is added
- *    after that bound, the sum is bounded again, then rounded to a step of
- *    5 % (the steps gsd-power gives this keyboard); under half a step: off.
+ *    after that bound, then taken to one of AUTO_KBLIGHT_LEVELS perceived
+ *    levels (1, 2, 3, 4, 6, 8, 10 ... 100 %, about 1.2 times the light of the
+ *    one below from 10 % up, 1 % apart under it). The user's offset counts in
+ *    levels: each AUTO_KBLIGHT_STEP_PCT points of offset moves the level by
+ *    one, so a notch of the quick settings slider is as fine at the dim end as
+ *    at the bright end (a duty step of 5 % jumped from off to 5 % to 10 %).
  *  - Off in a tier that does not allow the keyboard, and after IDLE_S
  *    seconds without a key; the first key lights it again.
  *  - Picking the laptop up or moving it lights it again too, but only from
@@ -34,7 +38,9 @@
 #include <stdint.h>
 
 #define AUTO_KBLIGHT_TIERS 5
+/* Points of offset per level. */
 #define AUTO_KBLIGHT_STEP_PCT 5
+#define AUTO_KBLIGHT_LEVELS 21
 #define AUTO_KBLIGHT_OFFSET_MAX 50
 /* The screen brightness the session has not told yet. */
 #define AUTO_KBLIGHT_SCREEN_UNKNOWN 0xFF
@@ -76,16 +82,27 @@ static inline int auto_kblight_tier_find(const struct auto_kblight_tier *t,
 	return best;
 }
 
-/* Keyboard level (percent, step of 5) the screen brightness and the offset give. */
+/* Duty (percent) of each level, level 0 being off: the host command takes whole percents, so the dim end is 1 % apart. */
+static const uint8_t auto_kblight_levels[AUTO_KBLIGHT_LEVELS] = {
+	0, 1, 2, 3, 4, 6, 8, 10, 13, 16, 20, 25, 30, 36, 43, 51, 60, 69, 79, 89, 100
+};
+
+/* Keyboard level (percent) the screen brightness and the offset give. */
 static inline int auto_kblight_level(int screen_pct, int offset_pct)
 {
 	int v = 105 - 3 * screen_pct;
+	int i = 0;
 
 	v = v < 0 ? 0 : v > 100 ? 100 : v;
-	v += offset_pct;
-	v = v < 0 ? 0 : v > 100 ? 100 : v;
-	return (v + AUTO_KBLIGHT_STEP_PCT / 2) / AUTO_KBLIGHT_STEP_PCT *
-	       AUTO_KBLIGHT_STEP_PCT;
+	/* The level nearest to the line (the midpoint goes to the brighter one). */
+	while (i < AUTO_KBLIGHT_LEVELS - 1 &&
+	       2 * v >= auto_kblight_levels[i] + auto_kblight_levels[i + 1])
+		i++;
+	/* The offset in levels, rounded to the nearest, symmetric around 0. */
+	i += (offset_pct + (offset_pct >= 0 ? AUTO_KBLIGHT_STEP_PCT / 2 : -(AUTO_KBLIGHT_STEP_PCT / 2))) /
+	     AUTO_KBLIGHT_STEP_PCT;
+	i = i < 0 ? 0 : i > AUTO_KBLIGHT_LEVELS - 1 ? AUTO_KBLIGHT_LEVELS - 1 : i;
+	return auto_kblight_levels[i];
 }
 
 /* True once IDLE_S seconds have passed without a key (0: never). */

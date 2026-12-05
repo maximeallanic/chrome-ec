@@ -28,36 +28,55 @@ static int test_level_rule_matches_the_old_behaviour(void)
 	return EC_SUCCESS;
 }
 
-static int test_level_is_non_increasing_and_in_steps(void)
+static int test_level_is_non_increasing_and_one_of_the_levels(void)
 {
-	int s, prev = 100;
+	int s, i, prev = 100;
 
 	for (s = 0; s <= 100; s++) {
 		int l = auto_kblight_level(s, 0);
+		int found = 0;
 
 		TEST_ASSERT(l <= prev);
-		TEST_EQ(l % AUTO_KBLIGHT_STEP_PCT, 0, "%d");
+		for (i = 0; i < AUTO_KBLIGHT_LEVELS; i++)
+			found |= l == auto_kblight_levels[i];
+		TEST_ASSERT(found);
 		prev = l;
 	}
 	return EC_SUCCESS;
 }
 
-static int test_offset_is_added_after_the_bound(void)
+static int test_levels_are_strictly_increasing(void)
 {
-	/* +20 % is 20 % more than the line gives, even where the line gives nothing. */
-	TEST_EQ(auto_kblight_level(50, 20), 20, "%d");
-	TEST_EQ(auto_kblight_level(15, 20), 80, "%d");
-	TEST_EQ(auto_kblight_level(15, 50), 100, "%d");
-	TEST_EQ(auto_kblight_level(15, -20), 40, "%d");
-	TEST_EQ(auto_kblight_level(15, -50), 10, "%d");
-	TEST_EQ(auto_kblight_level(25, -50), 0, "%d");
+	int i;
+
+	TEST_EQ(auto_kblight_levels[0], 0, "%d");
+	TEST_EQ(auto_kblight_levels[AUTO_KBLIGHT_LEVELS - 1], 100, "%d");
+	for (i = 1; i < AUTO_KBLIGHT_LEVELS; i++)
+		TEST_ASSERT(auto_kblight_levels[i] > auto_kblight_levels[i - 1]);
 	return EC_SUCCESS;
 }
 
-static int test_rounding_under_half_a_step_is_off(void)
+static int test_offset_counts_in_levels(void)
+{
+	/* 5 points of offset is one level, up or down, whatever the base. */
+	TEST_EQ(auto_kblight_level(15, 5), 69, "%d");
+	TEST_EQ(auto_kblight_level(15, -5), 51, "%d");
+	TEST_EQ(auto_kblight_level(15, 50), 100, "%d");
+	TEST_EQ(auto_kblight_level(15, -20), 30, "%d");
+	/* Where the line gives nothing the offset still lights the dim levels, one by one. */
+	TEST_EQ(auto_kblight_level(50, 5), 1, "%d");
+	TEST_EQ(auto_kblight_level(50, 10), 2, "%d");
+	TEST_EQ(auto_kblight_level(50, 20), 4, "%d");
+	TEST_EQ(auto_kblight_level(50, -50), 0, "%d");
+	TEST_EQ(auto_kblight_level(25, -50), 2, "%d");
+	return EC_SUCCESS;
+}
+
+static int test_offset_rounds_to_the_nearest_level(void)
 {
 	TEST_EQ(auto_kblight_level(100, 2), 0, "%d");
-	TEST_EQ(auto_kblight_level(100, 3), 5, "%d");
+	TEST_EQ(auto_kblight_level(100, 3), 1, "%d");
+	TEST_EQ(auto_kblight_level(35, -2), 0, "%d");
 	return EC_SUCCESS;
 }
 
@@ -154,9 +173,10 @@ void run_test(int argc, const char **argv)
 	RUN_TEST(test_motion_relights_only_from_idle_off_in_a_dark_tier);
 	RUN_TEST(test_motion_relight_agrees_with_the_target);
 	RUN_TEST(test_level_rule_matches_the_old_behaviour);
-	RUN_TEST(test_level_is_non_increasing_and_in_steps);
-	RUN_TEST(test_offset_is_added_after_the_bound);
-	RUN_TEST(test_rounding_under_half_a_step_is_off);
+	RUN_TEST(test_level_is_non_increasing_and_one_of_the_levels);
+	RUN_TEST(test_levels_are_strictly_increasing);
+	RUN_TEST(test_offset_counts_in_levels);
+	RUN_TEST(test_offset_rounds_to_the_nearest_level);
 	RUN_TEST(test_tier_hysteresis);
 	RUN_TEST(test_tier_between_ranges_and_out_of_range);
 	RUN_TEST(test_target);
