@@ -25,6 +25,10 @@
  *    at the bright end (a duty step of 5 % jumped from off to 5 % to 10 %).
  *  - Off in a tier that does not allow the keyboard, and after IDLE_S
  *    seconds without a key; the first key lights it again.
+ *  - Off while the screen is folded back (tablet mode), whatever the light,
+ *    the keys and the offset say: the model is powerd's
+ *    KeyboardBacklightController::UpdateState, which gives 0 as soon as
+ *    tablet_mode_ is ON, before any user activity is looked at.
  *  - Picking the laptop up or moving it lights it again too, but only from
  *    the idle-off state of a tier that allows the keyboard
  *    (auto_kblight_motion_relights()): the light thresholds are the tiers',
@@ -142,6 +146,12 @@ static inline int auto_kblight_target(const struct auto_kblight_tier *tier,
 	if (screen_pct == AUTO_KBLIGHT_SCREEN_UNKNOWN)
 		screen_pct = tier->screen_pct;
 	return auto_kblight_level(screen_pct, offset_pct);
+}
+
+/* The target once the posture is taken into account: nothing lights the keyboard in tablet mode. */
+static inline int auto_kblight_target_in_posture(int target, bool tablet)
+{
+	return tablet ? 0 : target;
 }
 
 #endif /* __CROS_EC_REDRIX_AUTO_KBLIGHT_POLICY_H */

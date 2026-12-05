@@ -8,6 +8,12 @@
  * lid fade (lid_fade.c) dims that level by the lid angle; its changes are
  * followed at once, not faded, so that the light keeps up with the lid.
  *
+ * Folded back (tablet mode) the level aimed at is 0 whoever owns the level (the
+ * host, the automatic backlight, the lid fade's S3 window): the fade-out is the
+ * usual one, nothing lights it until the screen is unfolded, and then it fades
+ * back to the level asked for (powerd does the same: KeyboardBacklightController
+ * gives 0 in tablet mode before anything else).
+ *
  * Deep sleep (allowed once the AP is suspended or off) stops this PWM's clock
  * wherever the duty is, so the EC stays out of it while a fade runs.
  */
@@ -21,6 +27,7 @@
 #include "lid_fade.h"
 #include "pwm.h"
 #include "system.h"
+#include "tablet_mode.h"
 
 /* Level the backlight is fading toward while enabled. */
 static int target;
@@ -45,7 +52,9 @@ DECLARE_DEFERRED(kblight_fade_tick);
 
 static void kblight_fade_tick(void)
 {
-	int aim = enabled ? lid_fade_level(target, lid_factor) : 0;
+	int aim = enabled && !tablet_get_mode() ?
+			  lid_fade_level(target, lid_factor) :
+			  0;
 
 	if (follow)
 		level = aim;
@@ -81,6 +90,13 @@ static void kblight_fade_kick(void)
 	ticking = true;
 	hook_call_deferred(&kblight_fade_tick_data, 0);
 }
+
+static void kblight_fade_tablet_change(void)
+{
+	kblight_fade_kick();
+}
+DECLARE_HOOK(HOOK_TABLET_MODE_CHANGE, kblight_fade_tablet_change,
+	     HOOK_PRIO_DEFAULT);
 
 static int kblight_fade_init(void)
 {

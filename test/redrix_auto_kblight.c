@@ -168,6 +168,26 @@ static int test_motion_relight_agrees_with_the_target(void)
 	return EC_SUCCESS;
 }
 
+static int test_nothing_lights_the_keyboard_in_tablet_mode(void)
+{
+	int ti, offset, since, light;
+
+	/* Every tier, offset, key age and screen: 0 folded back, unchanged otherwise. */
+	for (ti = 0; ti < AUTO_KBLIGHT_TIERS; ti++)
+		for (offset = -AUTO_KBLIGHT_OFFSET_MAX; offset <= AUTO_KBLIGHT_OFFSET_MAX; offset += 10)
+			for (since = 0; since <= 20000; since += 5000)
+				for (light = 0; light <= 100; light += 5) {
+					int t = auto_kblight_target(&tiers[ti], light, offset, since, 10);
+
+					TEST_EQ(auto_kblight_target_in_posture(t, true), 0, "%d");
+					TEST_EQ(auto_kblight_target_in_posture(t, false), t, "%d");
+				}
+	/* A lit target the first key would give: still off folded back. */
+	TEST_EQ(auto_kblight_target_in_posture(auto_kblight_target(&tiers[0], 15, 0, 0, 10), true), 0, "%d");
+	TEST_EQ(auto_kblight_target_in_posture(auto_kblight_target(&tiers[0], 15, 0, 0, 10), false), 60, "%d");
+	return EC_SUCCESS;
+}
+
 void run_test(int argc, const char **argv)
 {
 	RUN_TEST(test_motion_relights_only_from_idle_off_in_a_dark_tier);
@@ -180,5 +200,6 @@ void run_test(int argc, const char **argv)
 	RUN_TEST(test_tier_hysteresis);
 	RUN_TEST(test_tier_between_ranges_and_out_of_range);
 	RUN_TEST(test_target);
+	RUN_TEST(test_nothing_lights_the_keyboard_in_tablet_mode);
 	test_print_result();
 }

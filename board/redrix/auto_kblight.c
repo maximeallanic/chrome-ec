@@ -13,6 +13,9 @@
  * motion_wake.c, fed in S0 by motion_wake_ec.c), under the same tiers: see
  * auto_kblight_motion_relights() and docs/54.
  *
+ * Folded back (tablet mode) the target is 0 and keys and pokes are ignored;
+ * unfolding counts as a key (see auto_kblight_tablet_change()).
+ *
  * While it is on, kblight_fade.c takes its target from here and ignores the
  * level the host asks for (gsd-power's dimming still reaches the enable).
  */
@@ -26,6 +29,7 @@
 #include "kblight_fade.h"
 #include "keyboard_scan.h"
 #include "motion_sense.h"
+#include "tablet_mode.h"
 #include "timer.h"
 #include "util.h"
 
@@ -68,9 +72,11 @@ static void auto_kblight_tick(void)
 		return;
 	st.tier = auto_kblight_tier_find(st.tiers, AUTO_KBLIGHT_TIERS, st.tier,
 					 lux_now());
-	st.target = auto_kblight_target(&st.tiers[st.tier], st.screen_pct,
-					st.offset_pct, now_ms() - st.last_key_ms,
-					st.idle_s);
+	st.target = auto_kblight_target_in_posture(
+		auto_kblight_target(&st.tiers[st.tier], st.screen_pct,
+				    st.offset_pct, now_ms() - st.last_key_ms,
+				    st.idle_s),
+		tablet_get_mode());
 	kblight_fade_set_auto(st.target);
 	hook_call_deferred(&auto_kblight_tick_data, TICK_MS * MSEC);
 }
@@ -97,7 +103,8 @@ static void auto_kblight_update(void)
 
 void redrix_auto_kblight_activity(void)
 {
-	if (!st.active)
+	/* A key against the table, a poke, a motion: not a reason to light it. */
+	if (!st.active || tablet_get_mode())
 		return;
 	st.last_key_ms = now_ms();
 	/* From the idle-off state: light at once, not at the next tick. */
@@ -131,6 +138,18 @@ bool redrix_auto_kblight_motion_wanted(void)
 {
 	return st.active && st.motion_allowed && st.idle_s;
 }
+
+static void auto_kblight_tablet_change(void)
+{
+	if (!st.active)
+		return;
+	/* Unfolding resumes as after a key press: lit, then idle from now. */
+	if (!tablet_get_mode())
+		st.last_key_ms = now_ms();
+	hook_call_deferred(&auto_kblight_tick_data, 0);
+}
+DECLARE_HOOK(HOOK_TABLET_MODE_CHANGE, auto_kblight_tablet_change,
+	     HOOK_PRIO_DEFAULT);
 
 static void auto_kblight_resume(void)
 {
