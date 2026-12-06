@@ -1,7 +1,7 @@
 # Redrix EC patches (HP Dragonfly Chromebook, `redrix`)
 
 This branch (`redrix-ec`) is `MrChromebox/chrome-ec`, branch `firmware-ec-R136-16238.2.B-main`, commit `f5020e2956`
-(the EC RW `redrix_v2.0.27867`), plus 58 commits for the HP Dragonfly Chromebook (board `redrix`, baseboard `brya`):
+(the EC RW `redrix_v2.0.27867`), plus 61 commits for the HP Dragonfly Chromebook (board `redrix`, baseboard `brya`):
 
 - wake from suspend by motion, keyboard backlight (absolute level, constant-duration fade, tablet/lid angle behaviour),
   LED policy, EC journal, fan table, 75-80 % charge limit, USB-C BC1.2 detection;
