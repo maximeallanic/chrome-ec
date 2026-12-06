@@ -280,6 +280,66 @@ static int test_fades(void)
 	return EC_SUCCESS;
 }
 
+/* Ticks the keyboard's quick fade takes from @from to @to (levels). */
+static int timed_ticks(int from, int to)
+{
+	struct led_policy_timed_fade f = LED_POLICY_TIMED_FADE_INIT;
+	int level = from, n = 0, last;
+
+	while (level != to && n < 1000) {
+		last = level;
+		level = led_policy_timed_fade_tick(&f, level, to);
+		/* Monotonic toward the aim, never past it. */
+		if (to > from)
+			TEST_ASSERT(level > last && level <= to);
+		else
+			TEST_ASSERT(level < last && level >= to);
+		n++;
+	}
+	return n;
+}
+
+static int test_keyboard_fade_has_a_constant_duration(void)
+{
+	const int ticks = LED_POLICY_KBLIGHT_FADE_TICKS;
+	int pcts[] = { 1, 8, 60, 100 };
+	unsigned int i;
+
+	TEST_EQ(LED_POLICY_KBLIGHT_FADE_MS, 300, "%d");
+	TEST_EQ(ticks, 6, "%d");
+	for (i = 0; i < ARRAY_SIZE(pcts); i++) {
+		int l = led_policy_level_from_percent(pcts[i]);
+		int down = timed_ticks(l, 0), up = timed_ticks(0, l);
+
+		/* The same time whatever the start, within one tick (rounding up can save one). */
+		TEST_ASSERT(down >= ticks - 1 && down <= ticks);
+		TEST_ASSERT(up >= ticks - 1 && up <= ticks);
+	}
+	/* Full range: exactly the time. */
+	TEST_EQ(timed_ticks(LED_POLICY_LEVEL_MAX, 0), ticks, "%d");
+	TEST_EQ(timed_ticks(0, LED_POLICY_LEVEL_MAX), ticks, "%d");
+	/* A tiny gap still closes. */
+	TEST_EQ(timed_ticks(10, 11), 1, "%d");
+	return EC_SUCCESS;
+}
+
+static int test_keyboard_fade_restarts_on_a_new_aim(void)
+{
+	struct led_policy_timed_fade f = LED_POLICY_TIMED_FADE_INIT;
+	int level = 800, i;
+
+	/* Two ticks toward 0, then the aim changes: a whole new fade from here. */
+	level = led_policy_timed_fade_tick(&f, level, 0);
+	level = led_policy_timed_fade_tick(&f, level, 0);
+	TEST_EQ(f.left, LED_POLICY_KBLIGHT_FADE_TICKS - 2, "%d");
+	level = led_policy_timed_fade_tick(&f, level, 400);
+	TEST_EQ(f.left, LED_POLICY_KBLIGHT_FADE_TICKS - 1, "%d");
+	for (i = 0; i < LED_POLICY_KBLIGHT_FADE_TICKS && level != 400; i++)
+		level = led_policy_timed_fade_tick(&f, level, 400);
+	TEST_EQ(level, 400, "%d");
+	return EC_SUCCESS;
+}
+
 static int test_slow_fade_out(void)
 {
 	const int full = LED_POLICY_SLOW_FADE_MS / LED_POLICY_POWER_TICK_MS;
@@ -366,6 +426,8 @@ void run_test(int argc, const char **argv)
 	RUN_TEST(test_power_targets);
 	RUN_TEST(test_suspend_is_a_faint_steady_glow);
 	RUN_TEST(test_fades);
+	RUN_TEST(test_keyboard_fade_has_a_constant_duration);
+	RUN_TEST(test_keyboard_fade_restarts_on_a_new_aim);
 	RUN_TEST(test_slow_fade_out);
 	RUN_TEST(test_duty);
 	RUN_TEST(test_level_from_percent);

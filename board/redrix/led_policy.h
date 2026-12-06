@@ -232,6 +232,51 @@ static inline int led_policy_power_step(int level, int target)
 }
 
 /*
+ * The keyboard backlight's quick fade lasts the same whatever the levels it
+ * goes between (user, 2026-12-06): the level change per tick is the distance
+ * left over the ticks left, so a fade from 1 % to off is as visible as one from
+ * 100 %. The power LED keeps the constant-rate fade above (LED_POLICY_FADE_MS).
+ */
+#define LED_POLICY_KBLIGHT_FADE_MS 300
+#define LED_POLICY_KBLIGHT_FADE_TICKS \
+	(LED_POLICY_KBLIGHT_FADE_MS / LED_POLICY_POWER_TICK_MS)
+
+/* Move @level toward @target, to arrive in @ticks_left ticks (1 or less: now). */
+static inline int led_policy_timed_step(int level, int target, int ticks_left)
+{
+	int delta = target - level;
+	int dist = delta < 0 ? -delta : delta;
+	int step;
+
+	if (ticks_left <= 1 || dist == 0)
+		return target;
+	step = (dist + ticks_left - 1) / ticks_left;
+	return delta < 0 ? level - step : level + step;
+}
+
+/* A running quick fade: the level it aims at (-1: none running) and the ticks it has left. */
+struct led_policy_timed_fade {
+	int aim;
+	int left;
+};
+
+#define LED_POLICY_TIMED_FADE_INIT { .aim = -1, .left = 0 }
+
+/* One tick of the quick fade toward @aim; a new aim starts the clock again. */
+static inline int led_policy_timed_fade_tick(struct led_policy_timed_fade *f,
+					     int level, int aim)
+{
+	if (aim != f->aim) {
+		f->aim = aim;
+		f->left = LED_POLICY_KBLIGHT_FADE_TICKS;
+	}
+	level = led_policy_timed_step(level, aim, f->left);
+	if (f->left > 0)
+		f->left--;
+	return level;
+}
+
+/*
  * The keyboard backlight going out on its own (idle, or enough light around)
  * fades slowly, whatever its level: powerd of ChromeOS animates such a change
  * over kSlowBacklightTransition = 2 s, against kFastBacklightTransition =

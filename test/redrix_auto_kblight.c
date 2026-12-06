@@ -103,7 +103,7 @@ static int test_slider_starts_where_the_policy_is(void)
 	return EC_SUCCESS;
 }
 
-static int test_choice_lights_a_lit_room_and_ends_with_the_room(void)
+static int test_choice_lights_a_lit_room_and_outlives_the_room(void)
 {
 	const struct auto_kblight_tier *bright = &tiers[2];
 
@@ -111,16 +111,42 @@ static int test_choice_lights_a_lit_room_and_ends_with_the_room(void)
 	TEST_EQ(auto_kblight_target(bright, 60, 20, 0, 10), 100, "%d");
 	TEST_EQ(auto_kblight_target(bright, 60, 0, 0, 10), 0, "%d");
 	TEST_EQ(auto_kblight_target(bright, 60, NONE, 0, 10), 0, "%d");
-	/* The room going dark to lit or back ends the choice; dark tier to dark tier does not. */
-	TEST_ASSERT(auto_kblight_choice_outlives(tiers[0].keyboard, tiers[1].keyboard));
-	TEST_ASSERT(!auto_kblight_choice_outlives(tiers[1].keyboard, tiers[2].keyboard));
-	TEST_ASSERT(!auto_kblight_choice_outlives(tiers[2].keyboard, tiers[0].keyboard));
-	TEST_ASSERT(auto_kblight_choice_outlives(tiers[2].keyboard, tiers[4].keyboard));
+	/* The room flipping dark to lit or back does not end the choice (user, 2026-12-06), whatever the tiers. */
+	TEST_EQ(auto_kblight_choice_after(AUTO_KBLIGHT_EV_ROOM, 7), 7, "%d");
+	TEST_EQ(auto_kblight_choice_after(AUTO_KBLIGHT_EV_ROOM, NONE), NONE, "%d");
+	/* Suspend, resume, the mode switched or sent again end it. */
+	TEST_EQ(auto_kblight_choice_after(AUTO_KBLIGHT_EV_SUSPEND, 7), NONE, "%d");
+	TEST_EQ(auto_kblight_choice_after(AUTO_KBLIGHT_EV_RESUME, 7), NONE, "%d");
+	TEST_EQ(auto_kblight_choice_after(AUTO_KBLIGHT_EV_MODE, 7), NONE, "%d");
 	/* Values that are no level are no choice. */
 	TEST_ASSERT(auto_kblight_choice_set(0));
 	TEST_ASSERT(auto_kblight_choice_set(AUTO_KBLIGHT_LEVELS - 1));
 	TEST_ASSERT(!auto_kblight_choice_set(AUTO_KBLIGHT_LEVELS));
 	TEST_ASSERT(!auto_kblight_choice_set(NONE));
+	return EC_SUCCESS;
+}
+
+/* A choice made in one room is what the keyboard shows in every tier, before and after a flip. */
+static int test_choice_survives_a_tier_flip(void)
+{
+	int ti, tj, choice;
+
+	for (choice = 0; choice < AUTO_KBLIGHT_LEVELS; choice++) {
+		int chosen = choice;
+
+		for (ti = 0; ti < AUTO_KBLIGHT_TIERS; ti++) {
+			for (tj = 0; tj < AUTO_KBLIGHT_TIERS; tj++) {
+				if (tiers[ti].keyboard != tiers[tj].keyboard)
+					chosen = auto_kblight_choice_after(AUTO_KBLIGHT_EV_ROOM, chosen);
+				TEST_EQ(chosen, choice, "%d");
+				TEST_EQ(auto_kblight_shown_level(&tiers[tj], 60, chosen), choice, "%d");
+				TEST_EQ(auto_kblight_target(&tiers[tj], 60, chosen, 0, 10),
+					auto_kblight_levels[choice], "%d");
+			}
+		}
+		/* ... and suspend/resume ends it, in any room. */
+		TEST_EQ(auto_kblight_choice_after(AUTO_KBLIGHT_EV_SUSPEND, chosen), NONE, "%d");
+	}
 	return EC_SUCCESS;
 }
 
@@ -252,7 +278,7 @@ void run_test(int argc, const char **argv)
 	RUN_TEST(test_levels_are_strictly_increasing);
 	RUN_TEST(test_choice_is_an_absolute_level_whatever_the_screen);
 	RUN_TEST(test_slider_starts_where_the_policy_is);
-	RUN_TEST(test_choice_lights_a_lit_room_and_ends_with_the_room);
+	RUN_TEST(test_choice_lights_a_lit_room_and_outlives_the_room);
 	RUN_TEST(test_tier_hysteresis);
 	RUN_TEST(test_tier_between_ranges_and_out_of_range);
 	RUN_TEST(test_target);

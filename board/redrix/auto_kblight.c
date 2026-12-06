@@ -40,7 +40,6 @@ static struct {
 	bool active; /* enabled and the AP runs */
 	uint8_t idle_s;
 	uint8_t choice; /* the user's level, or AUTO_KBLIGHT_LEVEL_NONE */
-	bool choice_room; /* the keyboard was allowed in the tier it was chosen in */
 	uint8_t screen_pct;
 	int8_t tier;
 	int8_t target;
@@ -69,15 +68,18 @@ DECLARE_DEFERRED(auto_kblight_tick);
 
 static void auto_kblight_tick(void)
 {
+	int was = st.tier;
+
 	if (!st.active)
 		return;
+
 	st.tier = auto_kblight_tier_find(st.tiers, AUTO_KBLIGHT_TIERS, st.tier,
 					 lux_now());
-	/* The room changed from dark to lit or back: the choice was for the other one. */
-	if (auto_kblight_choice_set(st.choice) &&
-	    !auto_kblight_choice_outlives(st.choice_room,
-					  st.tiers[st.tier].keyboard))
-		st.choice = AUTO_KBLIGHT_LEVEL_NONE;
+	/* The room flipped between dark and lit: the user's choice stays. */
+	if (was >= 0 &&
+	    st.tiers[was].keyboard != st.tiers[st.tier].keyboard)
+		st.choice = auto_kblight_choice_after(AUTO_KBLIGHT_EV_ROOM,
+						      st.choice);
 	st.target = auto_kblight_target_in_posture(
 		auto_kblight_target(&st.tiers[st.tier], st.screen_pct,
 				    st.choice, now_ms() - st.last_key_ms,
@@ -97,7 +99,7 @@ static void auto_kblight_update(void)
 		return;
 	}
 	st.active = active;
-	st.choice = AUTO_KBLIGHT_LEVEL_NONE;
+	st.choice = auto_kblight_choice_after(AUTO_KBLIGHT_EV_MODE, st.choice);
 	if (active) {
 		st.last_key_ms = now_ms();
 		hook_call_deferred(&auto_kblight_tick_data, 0);
@@ -163,7 +165,8 @@ static void auto_kblight_resume(void)
 	/* HOOK_CHIPSET_RESUME runs in S3S0: the state is not ON yet. */
 	if (st.enabled && !st.active) {
 		st.active = true;
-		st.choice = AUTO_KBLIGHT_LEVEL_NONE;
+		st.choice = auto_kblight_choice_after(AUTO_KBLIGHT_EV_RESUME,
+						      st.choice);
 		st.last_key_ms = now_ms();
 		hook_call_deferred(&auto_kblight_tick_data, 0);
 	}
@@ -176,7 +179,8 @@ static void auto_kblight_suspend(void)
 	if (!st.active)
 		return;
 	st.active = false;
-	st.choice = AUTO_KBLIGHT_LEVEL_NONE;
+	st.choice = auto_kblight_choice_after(AUTO_KBLIGHT_EV_SUSPEND,
+					      st.choice);
 	st.target = -1;
 	hook_call_deferred(&auto_kblight_tick_data, -1);
 	kblight_fade_set_auto(-1);
@@ -215,12 +219,7 @@ static enum ec_status host_auto_kblight_level(struct host_cmd_handler_args *args
 		if (p->level != AUTO_KBLIGHT_LEVEL_NONE &&
 		    !auto_kblight_choice_set(p->level))
 			return EC_RES_INVALID_PARAM;
-		if (st.tier < 0)
-			st.tier = auto_kblight_tier_find(st.tiers,
-							 AUTO_KBLIGHT_TIERS,
-							 st.tier, lux_now());
 		st.choice = p->level;
-		st.choice_room = st.tiers[st.tier].keyboard;
 		if (st.active)
 			hook_call_deferred(&auto_kblight_tick_data, 0);
 	}
@@ -246,7 +245,8 @@ static enum ec_status host_auto_kblight(struct host_cmd_handler_args *args)
 		memcpy(st.tiers, p->tiers, sizeof(st.tiers));
 		st.idle_s = p->idle_s;
 		st.tier = -1;
-		st.choice = AUTO_KBLIGHT_LEVEL_NONE;
+		st.choice = auto_kblight_choice_after(AUTO_KBLIGHT_EV_MODE,
+						      st.choice);
 		st.enabled = p->enabled;
 		auto_kblight_update();
 		break;

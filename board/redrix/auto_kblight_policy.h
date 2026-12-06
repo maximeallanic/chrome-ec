@@ -114,8 +114,8 @@ static inline bool auto_kblight_choice_set(int choice)
 
 /*
  * May the keyboard be lit in this tier? The tier says so, or the user chose a
- * level: a choice holds in a lit room too, until the room changes
- * (auto_kblight_choice_outlives()).
+ * level: a choice holds in a lit room too, whatever the room does
+ * (auto_kblight_choice_after() says what ends it).
  */
 static inline bool auto_kblight_lit_allowed(const struct auto_kblight_tier *tier,
 					    int choice)
@@ -141,14 +141,23 @@ static inline int auto_kblight_shown_level(const struct auto_kblight_tier *tier,
 }
 
 /*
- * Does the user's choice survive a change of tier? It was made in a room where
- * the keyboard was allowed or not; when that changes (dark room to lit room or
- * back) the conditions it was made for are gone and the policy takes over.
- * Moving between the two dark tiers does not drop it.
+ * What ends the user's choice (docs/54). A choice is held by the EC, and
+ * nothing but these events takes it back: it must not follow the room (user,
+ * 2026-12-06: turning a lamp on or off does not move the slider the user set).
+ * LEVEL_SET 255 also ends it, by writing AUTO_KBLIGHT_LEVEL_NONE itself.
+ * Idle and the folded posture dim the light, they never reach this function.
  */
-static inline bool auto_kblight_choice_outlives(bool allowed_then, bool allowed_now)
+enum auto_kblight_choice_event {
+	AUTO_KBLIGHT_EV_ROOM, /* the room flipped between dark and lit */
+	AUTO_KBLIGHT_EV_SUSPEND, /* the AP suspends (lid closed included) */
+	AUTO_KBLIGHT_EV_RESUME,
+	AUTO_KBLIGHT_EV_MODE, /* the mode is switched on, off or sent again */
+};
+
+static inline int auto_kblight_choice_after(enum auto_kblight_choice_event ev,
+					    int choice)
 {
-	return allowed_then == allowed_now;
+	return ev == AUTO_KBLIGHT_EV_ROOM ? choice : AUTO_KBLIGHT_LEVEL_NONE;
 }
 
 /* True once IDLE_S seconds have passed without a key (0: never). */

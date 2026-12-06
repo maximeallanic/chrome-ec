@@ -4,7 +4,9 @@
  *
  * Keyboard backlight of Redrix: the PWM driver of common/pwm_kblight.c, with
  * every change of brightness played as a fade (led_policy.h), whoever asks
- * for it: the AP through the host command, resume, suspend, the lid. The
+ * for it: the AP through the host command, resume, suspend, the lid. The usual
+ * fade lasts LED_POLICY_KBLIGHT_FADE_MS whatever the levels (the one that
+ * takes a slow step, the keyboard going out by itself, keeps its 2 s). The
  * lid fade (lid_fade.c) dims that level by the lid angle; its changes are
  * followed at once, not faded, so that the light keeps up with the lid.
  *
@@ -46,6 +48,8 @@ static bool suspended_ok;
 static bool auto_owner;
 /* Level change per tick of the slow fade out, 0: the usual fade. */
 static int slow_step;
+/* The usual fade (constant duration). */
+static struct led_policy_timed_fade fade = LED_POLICY_TIMED_FADE_INIT;
 
 static void kblight_fade_tick(void);
 DECLARE_DEFERRED(kblight_fade_tick);
@@ -61,7 +65,7 @@ static void kblight_fade_tick(void)
 	else if (slow_step && aim == 0)
 		level = led_policy_power_step_down(level, aim, slow_step);
 	else
-		level = led_policy_power_step(level, aim);
+		level = led_policy_timed_fade_tick(&fade, level, aim);
 	follow = false;
 	pwm_set_raw_duty(PWM_CH_KBLIGHT, led_policy_power_duty(level));
 	if (level != aim) {
@@ -73,6 +77,7 @@ static void kblight_fade_tick(void)
 	}
 	ticking = false;
 	slow_step = 0;
+	fade.aim = -1;
 	if (!enabled)
 		pwm_enable(PWM_CH_KBLIGHT, 0);
 	/* Lit in the S3 window: deep sleep would freeze the PWM. */
@@ -161,6 +166,7 @@ static int kblight_fade_enable(int enable)
 	if (enable && !pwm_get_enabled(PWM_CH_KBLIGHT)) {
 		/* Off until now: fade in from black. */
 		level = 0;
+		fade.aim = -1;
 		pwm_set_raw_duty(PWM_CH_KBLIGHT, 0);
 		pwm_enable(PWM_CH_KBLIGHT, 1);
 	}
