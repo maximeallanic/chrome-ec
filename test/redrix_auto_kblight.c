@@ -15,16 +15,24 @@ static const struct auto_kblight_tier tiers[AUTO_KBLIGHT_TIERS] = {
 	{ 350, 2000, 75, 0 }, { 1000, 10000, 100, 0 },
 };
 
+#define NONE AUTO_KBLIGHT_LEVEL_NONE
+
+/* The percent the line of the screen brightness gives. */
+static int line_pct(int screen_pct)
+{
+	return auto_kblight_levels[auto_kblight_line_level(screen_pct)];
+}
+
 static int test_level_rule_matches_the_old_behaviour(void)
 {
 	/* The two points of the old fixed behaviour. */
-	TEST_EQ(auto_kblight_level(15, 0), 60, "%d");
-	TEST_EQ(auto_kblight_level(25, 0), 30, "%d");
+	TEST_EQ(line_pct(15), 60, "%d");
+	TEST_EQ(line_pct(25), 30, "%d");
 	/* Bounds: 100 % for a screen at 1.5 % and under, off from 35 %. */
-	TEST_EQ(auto_kblight_level(0, 0), 100, "%d");
-	TEST_EQ(auto_kblight_level(1, 0), 100, "%d");
-	TEST_EQ(auto_kblight_level(35, 0), 0, "%d");
-	TEST_EQ(auto_kblight_level(100, 0), 0, "%d");
+	TEST_EQ(line_pct(0), 100, "%d");
+	TEST_EQ(line_pct(1), 100, "%d");
+	TEST_EQ(line_pct(35), 0, "%d");
+	TEST_EQ(line_pct(100), 0, "%d");
 	return EC_SUCCESS;
 }
 
@@ -33,7 +41,7 @@ static int test_level_is_non_increasing_and_one_of_the_levels(void)
 	int s, i, prev = 100;
 
 	for (s = 0; s <= 100; s++) {
-		int l = auto_kblight_level(s, 0);
+		int l = line_pct(s);
 		int found = 0;
 
 		TEST_ASSERT(l <= prev);
@@ -56,27 +64,63 @@ static int test_levels_are_strictly_increasing(void)
 	return EC_SUCCESS;
 }
 
-static int test_offset_counts_in_levels(void)
+static int test_choice_is_an_absolute_level_whatever_the_screen(void)
 {
-	/* 5 points of offset is one level, up or down, whatever the base. */
-	TEST_EQ(auto_kblight_level(15, 5), 69, "%d");
-	TEST_EQ(auto_kblight_level(15, -5), 51, "%d");
-	TEST_EQ(auto_kblight_level(15, 50), 100, "%d");
-	TEST_EQ(auto_kblight_level(15, -20), 30, "%d");
-	/* Where the line gives nothing the offset still lights the dim levels, one by one. */
-	TEST_EQ(auto_kblight_level(50, 5), 1, "%d");
-	TEST_EQ(auto_kblight_level(50, 10), 2, "%d");
-	TEST_EQ(auto_kblight_level(50, 20), 4, "%d");
-	TEST_EQ(auto_kblight_level(50, -50), 0, "%d");
-	TEST_EQ(auto_kblight_level(25, -50), 2, "%d");
+	const struct auto_kblight_tier *dark = &tiers[0];
+	int screen, c;
+
+	/* Notch c is level c for every screen brightness: 1 to 1, the table's percent. */
+	for (screen = 0; screen <= 100; screen += 5)
+		for (c = 0; c < AUTO_KBLIGHT_LEVELS; c++) {
+			TEST_EQ(auto_kblight_shown_level(dark, screen, c), c, "%d");
+			TEST_EQ(auto_kblight_target(dark, screen, c, 0, 10), auto_kblight_levels[c], "%d");
+		}
+	/* Bottom is off, top is 100 %, at a dark screen and at a bright one. */
+	TEST_EQ(auto_kblight_target(dark, 16, 0, 0, 10), 0, "%d");
+	TEST_EQ(auto_kblight_target(dark, 16, 20, 0, 10), 100, "%d");
+	TEST_EQ(auto_kblight_target(dark, 60, 0, 0, 10), 0, "%d");
+	TEST_EQ(auto_kblight_target(dark, 60, 20, 0, 10), 100, "%d");
 	return EC_SUCCESS;
 }
 
-static int test_offset_rounds_to_the_nearest_level(void)
+static int test_slider_starts_where_the_policy_is(void)
 {
-	TEST_EQ(auto_kblight_level(100, 2), 0, "%d");
-	TEST_EQ(auto_kblight_level(100, 3), 1, "%d");
-	TEST_EQ(auto_kblight_level(35, -2), 0, "%d");
+	const struct auto_kblight_tier *dark = &tiers[0];
+	const struct auto_kblight_tier *bright = &tiers[2];
+
+	/* No choice: the shown level is the line's, and its percent is the target. */
+	TEST_EQ(auto_kblight_shown_level(dark, 15, NONE), 16, "%d");
+	TEST_EQ(auto_kblight_levels[auto_kblight_shown_level(dark, 15, NONE)], 60, "%d");
+	TEST_EQ(auto_kblight_shown_level(dark, 60, NONE), 0, "%d");
+	TEST_EQ(auto_kblight_shown_level(dark, AUTO_KBLIGHT_SCREEN_UNKNOWN, NONE), 16, "%d");
+	/* A tier that forbids the keyboard starts the slider at the bottom. */
+	TEST_EQ(auto_kblight_shown_level(bright, 0, NONE), 0, "%d");
+	/* Idle does not move the slider: it shows the level the key press brings back. */
+	TEST_EQ(auto_kblight_shown_level(dark, 15, 9), 9, "%d");
+	TEST_EQ(auto_kblight_target(dark, 15, NONE, 100000, 10), 0, "%d");
+	TEST_EQ(auto_kblight_target(dark, 15, 9, 100000, 10), 0, "%d");
+	TEST_EQ(auto_kblight_target(dark, 15, 9, 0, 10), 16, "%d");
+	return EC_SUCCESS;
+}
+
+static int test_choice_lights_a_lit_room_and_ends_with_the_room(void)
+{
+	const struct auto_kblight_tier *bright = &tiers[2];
+
+	/* In a tier that forbids the keyboard, a choice still lights it (same whatever the ambient light). */
+	TEST_EQ(auto_kblight_target(bright, 60, 20, 0, 10), 100, "%d");
+	TEST_EQ(auto_kblight_target(bright, 60, 0, 0, 10), 0, "%d");
+	TEST_EQ(auto_kblight_target(bright, 60, NONE, 0, 10), 0, "%d");
+	/* The room going dark to lit or back ends the choice; dark tier to dark tier does not. */
+	TEST_ASSERT(auto_kblight_choice_outlives(tiers[0].keyboard, tiers[1].keyboard));
+	TEST_ASSERT(!auto_kblight_choice_outlives(tiers[1].keyboard, tiers[2].keyboard));
+	TEST_ASSERT(!auto_kblight_choice_outlives(tiers[2].keyboard, tiers[0].keyboard));
+	TEST_ASSERT(auto_kblight_choice_outlives(tiers[2].keyboard, tiers[4].keyboard));
+	/* Values that are no level are no choice. */
+	TEST_ASSERT(auto_kblight_choice_set(0));
+	TEST_ASSERT(auto_kblight_choice_set(AUTO_KBLIGHT_LEVELS - 1));
+	TEST_ASSERT(!auto_kblight_choice_set(AUTO_KBLIGHT_LEVELS));
+	TEST_ASSERT(!auto_kblight_choice_set(NONE));
 	return EC_SUCCESS;
 }
 
@@ -120,17 +164,17 @@ static int test_target(void)
 	const struct auto_kblight_tier *bright = &tiers[2];
 
 	/* Screen not told: the tier's own, 15 % gives 60. */
-	TEST_EQ(auto_kblight_target(dark, AUTO_KBLIGHT_SCREEN_UNKNOWN, 0, 0, 10), 60, "%d");
+	TEST_EQ(auto_kblight_target(dark, AUTO_KBLIGHT_SCREEN_UNKNOWN, NONE, 0, 10), 60, "%d");
 	/* Told: the screen the session shows. */
-	TEST_EQ(auto_kblight_target(dark, 25, 0, 0, 10), 30, "%d");
+	TEST_EQ(auto_kblight_target(dark, 25, NONE, 0, 10), 30, "%d");
 	/* Tier without keyboard: off whatever the screen. */
-	TEST_EQ(auto_kblight_target(bright, 0, 50, 0, 10), 0, "%d");
+	TEST_EQ(auto_kblight_target(bright, 0, NONE, 0, 10), 0, "%d");
 	/* Idle: off after idle_s, on again at the first key (since = 0). */
-	TEST_EQ(auto_kblight_target(dark, 15, 0, 9999, 10), 60, "%d");
-	TEST_EQ(auto_kblight_target(dark, 15, 0, 10000, 10), 0, "%d");
-	TEST_EQ(auto_kblight_target(dark, 15, 0, 0, 10), 60, "%d");
+	TEST_EQ(auto_kblight_target(dark, 15, NONE, 9999, 10), 60, "%d");
+	TEST_EQ(auto_kblight_target(dark, 15, NONE, 10000, 10), 0, "%d");
+	TEST_EQ(auto_kblight_target(dark, 15, NONE, 0, 10), 60, "%d");
 	/* idle_s of 0: never idle. */
-	TEST_EQ(auto_kblight_target(dark, 15, 0, 100000000, 0), 60, "%d");
+	TEST_EQ(auto_kblight_target(dark, 15, NONE, 100000000, 0), 60, "%d");
 	return EC_SUCCESS;
 }
 
@@ -140,14 +184,24 @@ static int test_motion_relights_only_from_idle_off_in_a_dark_tier(void)
 	const struct auto_kblight_tier *bright = &tiers[2];
 
 	/* Lit (a key a moment ago): a move changes nothing. */
-	TEST_ASSERT(!auto_kblight_motion_relights(dark, 9999, 10));
+	TEST_ASSERT(!auto_kblight_motion_relights(dark, NONE, 9999, 10));
 	/* Off because of the idle delay, in a dark tier: a move lights it. */
-	TEST_ASSERT(auto_kblight_motion_relights(dark, 10000, 10));
-	TEST_ASSERT(auto_kblight_motion_relights(dark, 3600000, 10));
+	TEST_ASSERT(auto_kblight_motion_relights(dark, NONE, 10000, 10));
+	TEST_ASSERT(auto_kblight_motion_relights(dark, NONE, 3600000, 10));
 	/* A tier without keyboard: the policy keeps it off, whatever moves. */
-	TEST_ASSERT(!auto_kblight_motion_relights(bright, 10000, 10));
+	TEST_ASSERT(!auto_kblight_motion_relights(bright, NONE, 10000, 10));
 	/* idle_s of 0: never off for idleness, nothing to relight. */
-	TEST_ASSERT(!auto_kblight_motion_relights(dark, 100000000, 0));
+	TEST_ASSERT(!auto_kblight_motion_relights(dark, NONE, 100000000, 0));
+	return EC_SUCCESS;
+}
+
+static int test_motion_relights_in_a_lit_room_when_the_user_chose(void)
+{
+	const struct auto_kblight_tier *bright = &tiers[2];
+
+	TEST_ASSERT(auto_kblight_motion_relights(bright, 9, 10000, 10));
+	TEST_ASSERT(!auto_kblight_motion_relights(bright, 9, 9999, 10));
+	TEST_ASSERT(!auto_kblight_motion_relights(bright, NONE, 10000, 10));
 	return EC_SUCCESS;
 }
 
@@ -159,9 +213,9 @@ static int test_motion_relight_agrees_with_the_target(void)
 	/* After a move (since = 0) the target is lit exactly where it relights. */
 	for (t = 0; t < AUTO_KBLIGHT_TIERS; t++)
 		for (since = 0; since <= 20000; since += 2500) {
-			bool relights = auto_kblight_motion_relights(&tiers[t], since, 10);
-			bool lit_after = auto_kblight_target(&tiers[t], 15, 0, 0, 10) > 0;
-			bool off_now = auto_kblight_target(&tiers[t], 15, 0, since, 10) == 0;
+			bool relights = auto_kblight_motion_relights(&tiers[t], NONE, since, 10);
+			bool lit_after = auto_kblight_target(&tiers[t], 15, NONE, 0, 10) > 0;
+			bool off_now = auto_kblight_target(&tiers[t], 15, NONE, since, 10) == 0;
 
 			TEST_EQ(relights, off_now && lit_after, "%d");
 		}
@@ -172,19 +226,19 @@ static int test_nothing_lights_the_keyboard_in_tablet_mode(void)
 {
 	int ti, offset, since, light;
 
-	/* Every tier, offset, key age and screen: 0 folded back, unchanged otherwise. */
+	/* Every tier, choice (-1: none), key age and screen: 0 folded back, unchanged otherwise. */
 	for (ti = 0; ti < AUTO_KBLIGHT_TIERS; ti++)
-		for (offset = -AUTO_KBLIGHT_OFFSET_MAX; offset <= AUTO_KBLIGHT_OFFSET_MAX; offset += 10)
+		for (offset = -1; offset < AUTO_KBLIGHT_LEVELS; offset += 4)
 			for (since = 0; since <= 20000; since += 5000)
 				for (light = 0; light <= 100; light += 5) {
-					int t = auto_kblight_target(&tiers[ti], light, offset, since, 10);
+					int t = auto_kblight_target(&tiers[ti], light, offset < 0 ? NONE : offset, since, 10);
 
 					TEST_EQ(auto_kblight_target_in_posture(t, true), 0, "%d");
 					TEST_EQ(auto_kblight_target_in_posture(t, false), t, "%d");
 				}
 	/* A lit target the first key would give: still off folded back. */
-	TEST_EQ(auto_kblight_target_in_posture(auto_kblight_target(&tiers[0], 15, 0, 0, 10), true), 0, "%d");
-	TEST_EQ(auto_kblight_target_in_posture(auto_kblight_target(&tiers[0], 15, 0, 0, 10), false), 60, "%d");
+	TEST_EQ(auto_kblight_target_in_posture(auto_kblight_target(&tiers[0], 15, NONE, 0, 10), true), 0, "%d");
+	TEST_EQ(auto_kblight_target_in_posture(auto_kblight_target(&tiers[0], 15, NONE, 0, 10), false), 60, "%d");
 	return EC_SUCCESS;
 }
 
@@ -192,11 +246,13 @@ void run_test(int argc, const char **argv)
 {
 	RUN_TEST(test_motion_relights_only_from_idle_off_in_a_dark_tier);
 	RUN_TEST(test_motion_relight_agrees_with_the_target);
+	RUN_TEST(test_motion_relights_in_a_lit_room_when_the_user_chose);
 	RUN_TEST(test_level_rule_matches_the_old_behaviour);
 	RUN_TEST(test_level_is_non_increasing_and_one_of_the_levels);
 	RUN_TEST(test_levels_are_strictly_increasing);
-	RUN_TEST(test_offset_counts_in_levels);
-	RUN_TEST(test_offset_rounds_to_the_nearest_level);
+	RUN_TEST(test_choice_is_an_absolute_level_whatever_the_screen);
+	RUN_TEST(test_slider_starts_where_the_policy_is);
+	RUN_TEST(test_choice_lights_a_lit_room_and_ends_with_the_room);
 	RUN_TEST(test_tier_hysteresis);
 	RUN_TEST(test_tier_between_ranges_and_out_of_range);
 	RUN_TEST(test_target);
