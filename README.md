@@ -1,3 +1,22 @@
+# Redrix EC patches (HP Dragonfly Chromebook, `redrix`)
+
+This branch (`redrix-ec`) is `MrChromebox/chrome-ec`, branch `firmware-ec-R136-16238.2.B-main`, commit `f5020e2956`
+(the EC RW `redrix_v2.0.27867`), plus 58 commits for the HP Dragonfly Chromebook (board `redrix`, baseboard `brya`):
+
+- wake from suspend by motion, keyboard backlight (absolute level, constant-duration fade, tablet/lid angle behaviour),
+  LED policy, EC journal, fan table, 75-80 % charge limit, USB-C BC1.2 detection;
+- a guard that re-plans code placement around one defective RAM cell of the author's unit (board-specific, useless elsewhere).
+
+Why it is not upstream: `chromiumos/platform/ec` `main` is Zephyr only, R136 legacy EC code is no longer taken, and most of
+these commits are machine policy. A generic fix (AC_PRESENT of the memory map follows the live power state) may be ported to
+the `ec-legacy` branch later.
+
+Status: the patches were written with an AI assistant (Claude) and tested on one machine. They have not been reviewed by
+the EC maintainers. **Flashing an EC can brick the machine.** Nothing here is a release; build and flash at your own risk.
+Commit author and committer are the GitHub noreply address; the original trailers are kept.
+
+---
+
 # Embedded Controller (EC)
 
 [TOC]
